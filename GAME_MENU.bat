@@ -1356,7 +1356,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 10;
+  public const int Version = 11;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -1365,7 +1365,7 @@ static class Newer {
   static int Newest(out string hash) {
     System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(Encoding.ASCII.GetString(Get("version.txt")), "^\\s*(\\d{1,6})\\s+([0-9a-fA-F]{64})\\s*$"); hash = m.Success ? m.Groups[2].Value : null; return m.Success ? int.Parse(m.Groups[1].Value) : 0;
   }
-  public static bool Waiting() { if (Feed.Length == 0) return false; try { string h; return Newest(out h) > Version; } catch { return false; } }
+  public static int Check() { if (Feed.Length == 0) return -1; try { string h; int v = Newest(out h); return h == null ? -1 : v > Version ? 1 : 0; } catch { return -1; } }   // 1 = a newer one is out, 0 = this is the newest, -1 = could not look
   // The version written in a menu file, 0 = no menu, or one from before updates.
   public static int Of(byte[] b) { string t = Encoding.ASCII.GetString(b); if (!t.StartsWith("@echo off") || !t.Contains("title GAME MENU")) return 0; System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "const int Version = (\\d+);"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; }
   // Null = something went wrong and nothing was changed. Otherwise the new file, ready to open.
@@ -1442,7 +1442,7 @@ public class MenuForm : Form {
   readonly string self, data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
   readonly Game[] games = Game.All(GameAim.Dot.Running()); readonly Icon[] icons; readonly Slab frame, ui; readonly Storm storm; readonly Stopwatch clock = Stopwatch.StartNew(); double last, cost;
   readonly List<Btn> top = new List<Btn>(), home = new List<Btn>(), sheet = new List<Btn>(), aim = new List<Btn>(), tweaks = new List<Btn>(), asks = new List<Btn>(); readonly List<Rectangle> plates = new List<Rectangle>(), cards = new List<Rectangle>(), none = new List<Rectangle>();
-  readonly Btn tweakOn, tweakOff, newOn, newOff, potato, fix, unfix, dotOn, coverYes, coverNo; Btn over, held, focus; readonly List<Btn> arrows = new List<Btn>(); Btn renew; bool here;   // here = the game's settings file is on this PC
+  readonly Btn tweakOn, tweakOff, newOn, newOff, potato, fix, unfix, dotOn, coverYes, coverNo; Btn over, held, focus; readonly List<Btn> arrows = new List<Btn>(); Btn renew; bool latest, here;   // here = the game's settings file is on this PC
   int page; bool dirty = true, cover, quiet, plain; Game shown; string big = "", small = "", foot = ""; int dots; Icon coverIcon; Color coverColor = Look.Mint; bool coverBusy;
   string net = "...", check = ""; Color netColor = Look.Muted, checkColor = Look.Muted; int ram; volatile bool closing;
   readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer(), count = new System.Windows.Forms.Timer(), film = new System.Windows.Forms.Timer();
@@ -1460,7 +1460,7 @@ public class MenuForm : Form {
     icons = new Icon[games.Length]; for (int i = 0; i < games.Length; i++) { icons[i] = Win.IconOf(games[i].Shortcut(), Look.S(124)) ?? Win.IconOf(games[i].Picture, Look.S(124)); if (icons[i] == null && games[i].Name == "For Honor") try { using (Bitmap k = Knight.Draw(Look.S(124))) icons[i] = Icon.FromHandle(k.GetHicon()); } catch { } }
 
     Make(top, "\u00D7", Look.Grey, Look.White, 34, 24, 26, 52, 52, delegate { Close(); }).Name = "Close"; Make(top, "\u2013", Look.Grey, Look.White, 22, 84, 26, 52, 52, delegate { WindowState = FormWindowState.Minimized; }).Name = "Minimize"; foreach (Btn b in top) b.Arabic = false;
-    renew = Make(top, "\u062A\u062D\u062F\u064A\u062B", Look.Amber, Look.Ink, 26, 156, 26, 250, 52, delegate { Renew(); }); renew.Name = "Update"; renew.Show = false;
+    renew = Make(home, "\u062A\u062D\u062F\u064A\u062B", Look.Amber, Look.Ink, 34, W / 2 - 210, 626, 420, 74, delegate { Renew(); }); renew.Name = "Update"; renew.Show = false;
     Tab("\u0627\u0644\u0623\u0644\u0639\u0627\u0628", 0, PHome, "Games"); Tab("\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", 1, PTweak, "Tweaks"); Tab("\u0627\u0644\u0625\u064A\u0645", 2, PAim, "Aim");
     for (int i = 0; i < games.Length; i++) {
       Game g = games[i]; int x = TileX(i);
@@ -1517,7 +1517,7 @@ public class MenuForm : Form {
     if (k == Keys.Escape && !coverBusy && !trying) { if (cover) { Action a = no; if (a != null) a(); else Hide(true); } else if (page != PHome) { page = PHome; Speak(); } return true; }
     return base.ProcessDialogKey(k);
   }
-  void News() { Thread t = new Thread(delegate() { while (!closing) { if (Newer.Waiting()) { Later(delegate { renew.Show = true; dirty = true; }); return; } for (int i = 0; i < 1200 && !closing; i++) Thread.Sleep(500); } }); t.IsBackground = true; t.Start(); }
+  void News() { Thread t = new Thread(delegate() { while (!closing) { int n = Newer.Check(); if (n >= 0) Later(delegate { renew.Show = n == 1; latest = n == 0; dirty = true; }); if (n == 1) return; for (int i = 0; i < 1200 && !closing; i++) Thread.Sleep(500); } }); t.IsBackground = true; t.Start(); }
   void Renew() {
     Cover("\u0646\u062D\u062F\u0651\u062B \u0627\u0644\u0645\u0646\u064A\u0648", "\u0644\u062D\u0638\u0629", true, Look.Amber, null, null, null, null);
     Thread t = new Thread(delegate() {
@@ -1572,7 +1572,7 @@ public class MenuForm : Form {
     Graphics g = ui.G; g.CompositingMode = CompositingMode.SourceCopy; g.Clear(Color.Transparent); g.CompositingMode = CompositingMode.SourceOver; g.SmoothingMode = SmoothingMode.AntiAlias;
     if (hello) DrawHello(g); else if (cover) DrawCover(g);
     else {
-      if (!renew.Show) Pill(g, 156, "\u0627\u0644\u0646\u062A: " + net, netColor, 250); Pill(g, 418, "\u0627\u0644\u0631\u0627\u0645: " + (ram > 0 ? ram + "%" : "..."), ram >= 85 ? Look.Coral : ram >= 70 ? Look.Amber : Look.Mint, 180);
+      Pill(g, 156, "\u0627\u0644\u0646\u062A: " + net, netColor, 250); Pill(g, 418, "\u0627\u0644\u0631\u0627\u0645: " + (ram > 0 ? ram + "%" : "..."), ram >= 85 ? Look.Coral : ram >= 70 ? Look.Amber : Look.Mint, 180);
       if (page == PHome) DrawHome(g); else if (page == PGame) DrawSheet(g); else if (page == PTweak) DrawTweaks(g); else DrawAim(g);
     }
     foreach (Btn b in Active()) b.Draw(g, b == over && b.On, b == held && b == over, b == focus);
@@ -1599,7 +1599,7 @@ public class MenuForm : Form {
       else { g.DrawEllipse(p, x - 9 * u, y - 9 * u, 18 * u, 18 * u); g.DrawLine(p, x - 13 * u, y, x - 5 * u, y); g.DrawLine(p, x + 5 * u, y, x + 13 * u, y); g.DrawLine(p, x, y - 13 * u, x, y - 5 * u); g.DrawLine(p, x, y + 5 * u, x, y + 13 * u); }
     }
   }
-  void Foot(Graphics g) { Look.Glass(g, Look.R(24, CheckY, W - 48, 48), 14); Look.Disc(g, Look.R(W - 24 - 40, CheckY + 15, 18, 18), checkColor); Look.Text(g, "\u0641\u062D\u0635 \u0627\u0644\u062C\u0647\u0627\u0632: " + check, 20, Look.R(40, CheckY, W - 48 - 72, 48), Look.White, Look.End, true); }
+  void Foot(Graphics g) { Look.Glass(g, Look.R(24, CheckY, W - 48, 48), 14); Look.Disc(g, Look.R(W - 24 - 40, CheckY + 15, 18, 18), checkColor); Look.Text(g, "\u0641\u062D\u0635 \u0627\u0644\u062C\u0647\u0627\u0632: " + check, 20, Look.R(240, CheckY, W - 248 - 72, 48), Look.White, Look.End, true); if (latest) Look.Text(g, "\u0622\u062E\u0631 \u0646\u0633\u062E\u0629", 20, Look.R(70, CheckY, 150, 48), Look.Muted, Look.Start, true); if (latest) { Rectangle t = Look.R(40, CheckY + 13, 22, 22); Look.Disc(g, t, Look.Mint); Tick(g, t, Look.Ink); } }
   void DrawHome(Graphics g) {
     for (int i = 0; i < games.Length; i++) {
       int x = TileX(i); Plate(g, games[i], Look.R(x, TileY, TileW, TileH), 208); DrawPicture(g, games[i], Look.R(x + (TileW - 124) / 2, TileY + 42, 124, 124)); Look.Text(g, games[i].Name, 25, Look.R(x + 8, TileY + 222, TileW - 16, 56), Look.White, Look.Mid, false);
