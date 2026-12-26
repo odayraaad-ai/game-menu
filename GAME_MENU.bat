@@ -21,6 +21,7 @@ exit /b
 #   off     : puts the PC tweak back
 #   new-on  : the new tweak = everything above that is not on yet, plus the weak-PC settings
 #   new-off : puts back exactly what new-on changed
+#   low-, mid-, top-, lap-, wlp-, ram-, cpu- with on or off : the tweak for one kind of PC (very weak, middle, strong, laptop, weak laptop, little memory, weak processor); one of them at a time
 #   aim     : the aim dot, in its own small process (the part after the AIM marker)
 # Every old setting is saved before it is changed. It never touches ROB RUN's
 # files; for the other games it sets their own settings file, only on a press, with a way back. It deletes nothing personal, downloads nothing, and leaves Windows security,
@@ -147,11 +148,54 @@ $MemKey   = 'SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
 $GpuKey   = 'Software\Microsoft\DirectX\UserGpuPreferences'
 $SchemeKey= 'SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
 
+# ---- one tweak for each kind of PC, on top of the packs that suit it
+$LowSettings = @(
+  @('U', 'Control Panel\Desktop', 'DragFullWindows', 'String', '0'),
+  @('U', "$CV\Explorer\Advanced", 'ListviewShadow', 'DWord', 0)
+)
+# browsers stop staying open in memory after their window is closed
+$RamSettings = @(
+  @('M', 'SOFTWARE\Policies\Microsoft\Edge', 'StartupBoostEnabled', 'DWord', 0),
+  @('M', 'SOFTWARE\Policies\Microsoft\Edge', 'BackgroundModeEnabled', 'DWord', 0),
+  @('M', 'SOFTWARE\Policies\Google\Chrome', 'BackgroundModeEnabled', 'DWord', 0)
+)
+$TopSettings = @(
+  # the graphics card plans its own work (Windows 10 2004 and later), and sound or video playing beside the game does not slow the internet
+  @('M', 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers', 'HwSchMode', 'DWord', 2),
+  @('M', 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', 'NetworkThrottlingIndex', 'DWord', -1)
+)
+# a laptop, only while it is on its charger: subgroup, setting, value
+$LapPower = @(
+  @('54533251-82be-4824-96c1-47b60b740d00', 'bc5038f7-23e0-4960-96da-33abaf5935ec', 100), # CPU maximum speed
+  @('54533251-82be-4824-96c1-47b60b740d00', '94d3a615-a899-4ac5-ae2b-e4d8f634367f', 1),   # the fan speeds up before the CPU slows down
+  @('501a4d13-42af-4429-9fd1-a8218c268e20', 'ee12f906-d277-404b-b6da-e5fa1a576df5', 0),   # graphics slot power saving off
+  @('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0),   # USB power saving off
+  @('19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a', 0)    # Wi-Fi power saving off
+)
+$Base = @('PC_Turbo', 'PC_MAX', 'GAME_MENU')
+$Kinds = @{
+  new = @{ Pack = 'NEW_TWEAK'; With = $Base }
+  low = @{ Pack = 'KIND_LOW';  With = $Base + 'NEW_TWEAK' }
+  mid = @{ Pack = 'KIND_MID';  With = $Base }
+  top = @{ Pack = 'KIND_TOP';  With = $Base }
+  lap = @{ Pack = 'KIND_LAP';  With = $Base + 'NEW_TWEAK' }
+  wlp = @{ Pack = 'KIND_WLP';  With = $Base + 'NEW_TWEAK' }
+  ram = @{ Pack = 'KIND_RAM';  With = $Base + 'NEW_TWEAK' }
+  cpu = @{ Pack = 'KIND_CPU';  With = $Base + 'NEW_TWEAK' }
+}
+
 $Packs = @(
   @{ Name = 'PC_Turbo';  Settings = $TurboSettings; Services = @('DiagTrack', 'MapsBroker'); Tasks = $TurboTasks; Plan = $true },
   @{ Name = 'PC_MAX';    Settings = $MaxSettings;   Services = @('PcaSvc', 'TrkWks');        Tasks = $MaxTasks;   Net = $true; Gpu = $true },
   @{ Name = 'GAME_MENU'; Settings = @();            Services = @();                          Tasks = @();         Pause = $true },
-  @{ Name = 'NEW_TWEAK'; Settings = $NewSettings;   Services = @();                          Tasks = @();         New = $true }
+  @{ Name = 'NEW_TWEAK'; Settings = $NewSettings;   Services = @();                          Tasks = @();         New = $true },
+  @{ Name = 'KIND_LOW';  Settings = $LowSettings;   Services = @();                          Tasks = @() },
+  @{ Name = 'KIND_MID';  Settings = @();            Services = @();                          Tasks = @();         New = $true; Only = $Approved, $AppTasks, $GpuKey },
+  @{ Name = 'KIND_TOP';  Settings = $TopSettings;   Services = @();                          Tasks = @();         New = $true; Only = @($GpuKey) },
+  @{ Name = 'KIND_LAP';  Settings = @();            Services = @();                          Tasks = @();         Lap = $true },
+  @{ Name = 'KIND_WLP';  Settings = $LowSettings + $RamSettings; Services = @();             Tasks = @();         Lap = $true },
+  @{ Name = 'KIND_RAM';  Settings = $RamSettings;   Services = @('SysMain');                 Tasks = @() },
+  @{ Name = 'KIND_CPU';  Settings = $LowSettings;   Services = @('WSearch', 'SysMain');      Tasks = @() }
 )
 
 # ---------------------------------------------------------------- helpers
@@ -242,6 +286,12 @@ function Get-ActivePlan {
 function Test-Plan([string]$Guid) {
   Invoke-Tool 'powercfg.exe' @('/query', $Guid)
   $State.Code -eq 0
+}
+# What a plan does on the charger, or nothing when this PC does not have that setting.
+function Get-OnCharger([string]$Scheme, $p) {
+  Invoke-Tool 'powercfg.exe' @('/qh', $Scheme, $p[0], $p[1])
+  $n = [regex]::Matches($State.Out, '(?m)0x([0-9a-fA-F]{8})\s*$')
+  if ($State.Code -eq 0 -and $n.Count -ge 2) { [Convert]::ToInt64($n[$n.Count - 2].Groups[1].Value, 16) }
 }
 function Test-TaskOn([string]$Name) {   # $null when the task does not exist
   Invoke-Tool 'schtasks.exe' @('/Query', '/TN', $Name, '/XML')
@@ -381,6 +431,11 @@ function Save-Backup($Pack, $All) {
     $lines.Add("svc`t$n`t$($r.Value)`t$([int]($d.Value -eq 1))")
   }
   foreach ($n in $Pack.Tasks) { if (Test-TaskOn $n) { $lines.Add("task`t$n") } }
+  if ($Pack.Lap) {
+    $scheme = Get-ActivePlan
+    if (-not $scheme) { throw 'current power plan not found' }
+    foreach ($p in $LapPower) { $v = Get-OnCharger $scheme $p; if ($null -ne $v) { $lines.Add("pow`t$scheme|$($p[0])|$($p[1])`t$v") } }
+  }
   $lines.Add('end')
   $part = "$($State.Backup).part"
   [IO.File]::WriteAllLines($part, $lines)
@@ -461,6 +516,18 @@ function Enable-Pack($Pack, $All) {
     }
   }
   if ($Pack.Pause) { Enable-Pause }
+  if ($Pack.Lap) {
+    foreach ($line in [IO.File]::ReadAllLines($State.Backup)) {
+      $f = $line.Split("`t"); if ($f[0] -ne 'pow') { continue }
+      $q = $f[1].Split('|'); $want = @($LapPower | Where-Object { $_[1] -eq $q[2] })[0]
+      Step "on the charger $($q[2])" {
+        Invoke-Tool 'powercfg.exe' @('/setacvalueindex', $q[0], $q[1], $q[2], [string]$want[2])
+        if ($State.Code -ne 0) { throw "powercfg.exe $($State.Code)" }
+      }
+      $scheme = $q[0]
+    }
+    if ($scheme) { Invoke-Tool 'powercfg.exe' @('/setactive', $scheme) }
+  }
   if ($Pack.Plan) { Step 'SSD trim' { Invoke-Tool 'defrag.exe' @('/C', '/L') } }
 }
 
@@ -512,6 +579,15 @@ function Disable-Pack($Pack) {
         if ($f[3] -eq 'None') { Remove-Reg $p[0] $p[1] $p[2] ($f[2] -eq '1') }
         else { Write-Reg $p[0] $p[1] $p[2] $f[3] (ConvertFrom-Text $f[3] $f[4]) }
       }
+    } elseif ($f[0] -eq 'pow' -and $Pack.Lap) {
+      $q = $f[1].Split('|')
+      if ($q.Count -ne 3 -or $f[2] -notmatch '^\d{1,10}$' -or $q[0] -notmatch "^$GuidRx$" -or -not @($LapPower | Where-Object { $_[0] -eq $q[1] -and $_[1] -eq $q[2] }).Count) { continue }
+      if (-not (Test-Plan $q[0])) { continue }   # that power plan is gone
+      Step "on the charger $($q[2]) back" {
+        Invoke-Tool 'powercfg.exe' @('/setacvalueindex', $q[0], $q[1], $q[2], $f[2])
+        if ($State.Code -ne 0) { throw "powercfg.exe $($State.Code)" }
+        if ((Get-ActivePlan) -eq $q[0]) { Invoke-Tool 'powercfg.exe' @('/setactive', $q[0]) }
+      }
     } elseif ($f[0] -eq 'svc' -and $Pack.Services -contains $f[1]) {
       Step "service $($f[1]) back" {
         $mode = switch ($f[2]) { '2' { if ($f[3] -eq '1') { 'delayed-auto' } else { 'auto' } } '3' { 'demand' } default { 'disabled' } }
@@ -527,41 +603,71 @@ function Disable-Pack($Pack) {
   }
 }
 
+# Which packs a tweak turned on itself; only those go off again with it.
+function Get-Note([string]$Name) { Join-Path (Join-Path $env:ProgramData $Name) 'with.txt' }
+function Read-Note([string]$Name) { $n = Get-Note $Name; if ([IO.File]::Exists($n)) { [IO.File]::ReadAllLines($n) | Where-Object { $_ } } }
+function Write-Note([string]$Name, [string[]]$With) {
+  $n = Get-Note $Name
+  if ($With.Count -gt 0) { [void][IO.Directory]::CreateDirectory((Split-Path $n)); [IO.File]::WriteAllLines($n, $With) }
+  elseif ([IO.File]::Exists($n)) { [IO.File]::Delete($n) }
+}
+
+function Set-PackOn($Pack) {   # $true when it was off and is on now
+  Use-Pack $Pack
+  if ([IO.File]::Exists($State.Backup)) { return $false }
+  Write-Log '--- apply (menu)'
+  $all = @($Pack.Settings)
+  if ($Pack.Net) { $all += @(Get-NetSettings) }
+  if ($Pack.New) { $only = $Pack.Only; $all += @(Get-NewSettings | Where-Object { $row = $_; -not $only -or @($only | Where-Object { $row[1] -eq $_ -or $row[1].StartsWith("$_\") }).Count }) }
+  # No saved copy, no change.
+  try { Save-Backup $Pack $all } catch { $State.Failed++; Write-Log "FAIL  backup : $($_.Exception.Message)"; return $false }
+  Enable-Pack $Pack $all
+  if ($Pack.New) { $State.Stopped += @($all | Where-Object { $_[1].StartsWith("$Approved\") -or $_[1].StartsWith("$AppTasks\") }).Count }
+  if (-not $Pack.Pause) { $State.Restart = 1 }
+  $true
+}
+function Set-PackOff($Pack) {
+  Use-Pack $Pack
+  if (-not [IO.File]::Exists($State.Backup)) { return }
+  Write-Log '--- undo (menu)'
+  $before = $State.Failed
+  Disable-Pack $Pack
+  if ($State.Failed -eq $before) {
+    [IO.File]::Delete($State.Backup)
+    foreach ($k in $Kinds.Values) { Write-Note $k.Pack @(Read-Note $k.Pack | Where-Object { $_ -ne $Pack.Name }) }
+  }
+  if (-not $Pack.Pause) { $State.Restart = 1 }
+}
+function Get-Pack([string]$Name) { $Packs | Where-Object { $_.Name -eq $Name } }
+
 function Start-Tweak([string]$Mode) {
   $on = $Mode -like '*on'
-  $new = $Mode -like 'new-*'
-  # The packs that the new tweak turned on itself; only those go off again with it.
-  $dir = Join-Path $env:ProgramData 'NEW_TWEAK'
-  $note = Join-Path $dir 'with.txt'
-  $with = @(if ([IO.File]::Exists($note)) { [IO.File]::ReadAllLines($note) })
-  $list = @($Packs | Where-Object { $new -or -not $_.New })
-  if (-not $on) { [array]::Reverse($list) }
-  foreach ($pack in $list) {
-    Use-Pack $pack
-    $isOn = [IO.File]::Exists($State.Backup)
-    if ($on -and -not $isOn) {
-      Write-Log '--- apply (menu)'
-      $all = @($pack.Settings)
-      if ($pack.Net) { $all += @(Get-NetSettings) }
-      if ($pack.New) { $all += @(Get-NewSettings) }
-      # No saved copy, no change.
-      try { Save-Backup $pack $all } catch { $State.Failed++; Write-Log "FAIL  backup : $($_.Exception.Message)"; continue }
-      if ($new -and -not $pack.New) { $with += $pack.Name }
-      Enable-Pack $pack $all
-      if ($pack.New) { $State.Stopped = @($all | Where-Object { $_[1].StartsWith("$Approved\") -or $_[1].StartsWith("$AppTasks\") }).Count }
-      if (-not $pack.Pause) { $State.Restart = 1 }
-    }
-    if (-not $on -and $isOn) {
-      if ($new -and -not $pack.New -and $with -notcontains $pack.Name) { continue }   # it was on before the new tweak
-      Write-Log '--- undo (menu)'
-      $before = $State.Failed
-      Disable-Pack $pack
-      if ($State.Failed -eq $before) { [IO.File]::Delete($State.Backup); $with = @($with | Where-Object { $_ -ne $pack.Name }) }
-      if (-not $pack.Pause) { $State.Restart = 1 }
+  if ($Mode -notlike '*-*') {   # the PC tweak
+    $list = @($Base); if (-not $on) { [array]::Reverse($list) }
+    foreach ($n in $list) { if ($on) { [void](Set-PackOn (Get-Pack $n)) } else { Set-PackOff (Get-Pack $n) } }
+    return
+  }
+  $word = $Mode.Split('-')[0]; $kind = $Kinds[$word]
+  if (-not $on) {
+    Set-PackOff (Get-Pack $kind.Pack)
+    $with = @(Read-Note $kind.Pack)
+    $list = @($kind.With); [array]::Reverse($list)
+    foreach ($n in $list) { if ($with -contains $n) { Set-PackOff (Get-Pack $n) } }
+    return
+  }
+  $with = @(Read-Note $kind.Pack)
+  if ($word -ne 'new') {   # another kind of PC was chosen before: its own part goes, and what this one needs too is handed over
+    foreach ($o in @('low', 'mid', 'top', 'lap', 'wlp', 'ram', 'cpu')) {
+      $old = $Kinds[$o]; if ($o -eq $word) { continue }
+      Set-PackOff (Get-Pack $old.Pack)
+      $had = @(Read-Note $old.Pack); $list = @($old.With); [array]::Reverse($list)
+      foreach ($n in $list) { if ($had -contains $n) { if ($kind.With -contains $n) { $with += $n } else { Set-PackOff (Get-Pack $n) } } }
+      Write-Note $old.Pack @()
     }
   }
-  if ($with.Count -gt 0) { [void][IO.Directory]::CreateDirectory($dir); [IO.File]::WriteAllLines($note, [string[]]$with) }
-  elseif ([IO.File]::Exists($note)) { [IO.File]::Delete($note) }
+  foreach ($n in $kind.With) { if (Set-PackOn (Get-Pack $n)) { $with += $n } }
+  Write-Note $kind.Pack @($with | Select-Object -Unique)
+  [void](Set-PackOn (Get-Pack $kind.Pack))
 }
 
 # ---------------------------------------------------------------- start
@@ -571,7 +677,7 @@ if ($env:GM_MODE -eq 'aim') {
   [GameAim.Overlay]::Run()
   return
 }
-if ($env:GM_MODE -notmatch '^(new-)?(on|off)$') {
+if ($env:GM_MODE -notmatch '^((new|low|mid|top|lap|wlp|ram|cpu)-)?(on|off)$') {
   try {
     $names = [Reflection.Assembly]::LoadWithPartialName('Accessibility').Location   # lets screen readers find the buttons
     Add-Type -TypeDefinition $GmCode.Replace($AimMark, '') -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing', $names -IgnoreWarnings
@@ -1356,7 +1462,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 11;
+  public const int Version = 12;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -1438,11 +1544,11 @@ static class Knight {
 
 // ------------------------------------------------------------------ the window
 public class MenuForm : Form {
-  const int W = 1080, H = 788, TileW = 196, TileH = 496, TileY = 114, Top0 = 104, CardH = 290, NewY = 112, OldY = 414, CheckY = 716, PHome = 0, PGame = 1, PAim = 2, PTweak = 3;
+  const int W = 1080, H = 788, TileW = 196, TileH = 496, TileY = 114, Top0 = 104, NewY = 112, CheckY = 716, PHome = 0, PGame = 1, PAim = 2, PTweak = 3;
   readonly string self, data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
   readonly Game[] games = Game.All(GameAim.Dot.Running()); readonly Icon[] icons; readonly Slab frame, ui; readonly Storm storm; readonly Stopwatch clock = Stopwatch.StartNew(); double last, cost;
   readonly List<Btn> top = new List<Btn>(), home = new List<Btn>(), sheet = new List<Btn>(), aim = new List<Btn>(), tweaks = new List<Btn>(), asks = new List<Btn>(); readonly List<Rectangle> plates = new List<Rectangle>(), cards = new List<Rectangle>(), none = new List<Rectangle>();
-  readonly Btn tweakOn, tweakOff, newOn, newOff, potato, fix, unfix, dotOn, coverYes, coverNo; Btn over, held, focus; readonly List<Btn> arrows = new List<Btn>(); Btn renew; bool latest, here;   // here = the game's settings file is on this PC
+  Btn tweakOn, tweakOff, newOn, newOff; readonly Btn potato, fix, unfix, dotOn, coverYes, coverNo; Btn over, held, focus; readonly List<Btn> arrows = new List<Btn>(); Btn renew; readonly Btn[] kindOn = new Btn[7], kindOff = new Btn[7]; bool latest, here;   // here = the game's settings file is on this PC
   int page; bool dirty = true, cover, quiet, plain; Game shown; string big = "", small = "", foot = ""; int dots; Icon coverIcon; Color coverColor = Look.Mint; bool coverBusy;
   string net = "...", check = ""; Color netColor = Look.Muted, checkColor = Look.Muted; int ram; volatile bool closing;
   readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer(), count = new System.Windows.Forms.Timer(), film = new System.Windows.Forms.Timer();
@@ -1467,10 +1573,9 @@ public class MenuForm : Form {
       Make(home, "\u0627\u0644\u0639\u0628", Look.Mint, Look.Ink, 34, x + 14, TileY + 298, TileW - 28, 94, delegate { Launch(g); }).Name = "Play " + g.Name;
       Make(home, "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", Look.Grey, Look.White, 23, x + 14, TileY + 406, TileW - 28, 72, delegate { ShowSheet(g); }).Name = "Settings " + g.Name;
     }
-    newOn = Make(tweaks, "", Look.Coral, Look.Ink, 32, 52, NewY + 56, 310, 104, delegate { if (Has("NEW_TWEAK")) TryRate(delegate { Hide(true); }); else Tweak("new-on"); });
-    newOff = Make(tweaks, "\u0631\u062C\u0651\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644", Look.Grey, Look.White, 23, 52, NewY + 176, 310, 64, delegate { Tweak("new-off"); });
-    tweakOn = Make(tweaks, "", Look.Amber, Look.Ink, 32, 52, OldY + 56, 310, 104, delegate { Tweak("on"); });
-    tweakOff = Make(tweaks, "\u0631\u062C\u0651\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644", Look.Grey, Look.White, 23, 52, OldY + 176, 310, 64, delegate { Tweak("off"); });
+    for (int i = 0; i < 7; i++) { int n = i; Pair(i, Look.Coral, delegate { Choose(n); }, delegate { Tweak(Kinds[n] + "-off"); }, out kindOn[i], out kindOff[i]); }
+    Pair(7, Look.Coral, delegate { if (Has("NEW_TWEAK")) TryRate(delegate { Hide(true); }); else Tweak("new-on"); }, delegate { Tweak("new-off"); }, out newOn, out newOff);
+    Pair(8, Look.Amber, delegate { Tweak("on"); }, delegate { Tweak("off"); }, out tweakOn, out tweakOff);
 
     for (int i = 0; i < 9; i++) { int n = i; Btn less = Make(sheet, "", Look.Grey, Look.White, 20, 0, 0, 1, 1, delegate { Step(n, -1); }), more = Make(sheet, "", Look.Grey, Look.White, 20, 0, 0, 1, 1, delegate { Step(n, 1); }); less.Art = more.Art = DrawArrow; arrows.Add(less); arrows.Add(more); }
     fix = Make(sheet, "", Look.Coral, Look.Ink, 28, 792, 300, 248, 76, delegate { All(false); });
@@ -1479,7 +1584,7 @@ public class MenuForm : Form {
     unfix = Make(sheet, "\u0631\u062C\u0651\u0639 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A", Look.Grey, Look.White, 22, 792, 552, 248, 56, delegate { Unfix(); });
     Make(sheet, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 23, 792, 640, 248, 60, delegate { page = PHome; Speak(); });
 
-    for (int i = 0; i < GameAim.Dot.Shapes; i++) { int n = i; Btn b = Make(aim, "", Look.Grey, Look.White, 20, 444 + i % 4 * 156, 140 + i / 4 * 128, 144, 116, delegate { dot[0] = n; Pick(); }); b.Name = "Shape " + (i + 1); b.Art = DrawShape; }
+    for (int i = 0; i < GameAim.Dot.Shapes; i++) { int n = i; Btn b = Make(aim, "", Look.Grey, Look.White, 20, 444 + i % 6 * 103, 140 + i / 6 * 84, 97, 78, delegate { dot[0] = n; Pick(); }); b.Name = "Shape " + (i + 1); b.Art = DrawShape; }
     for (int i = 0; i < GameAim.Dot.Colors.Length; i++) { int n = i; Btn b = Make(aim, "", Look.Grey, Look.White, 20, 444 + i * 108, 436, 72, 72, delegate { dot[1] = n; Pick(); }); b.Name = "Colour " + (i + 1); b.Art = DrawColour; }
     string[] sizes = new string[] { "\u0635\u063A\u064A\u0631", "\u0648\u0633\u0637", "\u0643\u0628\u064A\u0631" };
     for (int i = 0; i < 3; i++) { int n = i; Make(aim, sizes[i], Look.Grey, Look.White, 23, 444 + i * 208, 556, 196, 60, delegate { dot[2] = n; Pick(); }); }
@@ -1487,7 +1592,7 @@ public class MenuForm : Form {
 
     coverYes = Make(asks, "", Look.Mint, Look.Ink, 26, 560, 516, 300, 76, delegate { Action a = yes; if (a != null) a(); }); coverNo = Make(asks, "", Look.Grey, Look.White, 26, 220, 516, 300, 76, delegate { Action a = no; if (a != null) a(); else Hide(true); });
 
-    for (int i = 0; i < games.Length; i++) plates.Add(Look.R(TileX(i), TileY, TileW, TileH)); cards.Add(Look.R(24, NewY, W - 48, CardH)); cards.Add(Look.R(24, OldY, W - 48, CardH));
+    for (int i = 0; i < games.Length; i++) plates.Add(Look.R(TileX(i), TileY, TileW, TileH)); for (int i = 0; i < 9; i++) cards.Add(Tile(i));
     beat.Interval = 450; beat.Tick += delegate { dots = (dots + 1) % 4; if (cover && coverBusy) dirty = true; bool live = GameAim.Dot.Running(); if (live != dotLive && (live ? dot[3] == 1 : clock.Elapsed.TotalSeconds > dotSince + 9)) { dotLive = live; Speeds(); dirty = true; } }; beat.Start();
     count.Interval = 1000; count.Tick += delegate { if (--left > 0) { small = LeftText(); dirty = true; } else { Action a = no; if (a != null) a(); } };
     film.Interval = 30; film.Tick += delegate { Film(); };
@@ -1607,17 +1712,62 @@ public class MenuForm : Form {
     Foot(g);
   }
   // ---- the tweaks
-  static void Card(Graphics g, int top, string title, string sub, Color tick, string[] does) {
-    Look.Text(g, title, 44, Look.R(420, top + 12, 612, 66), Look.White, Look.End, true); Look.Text(g, sub, 22, Look.R(420, top + 78, 612, 38), Color.FromArgb(0xDD, 0xE4, 0xFF), Look.End, true);
-    for (int i = 0; i < does.Length; i++) { Rectangle d = Look.R(1002, top + 132 + i * 48, 30, 30); Look.Disc(g, d, tick); Tick(g, d, Look.Ink); Look.Text(g, does[i], 23, Look.R(420, top + 126 + i * 48, 570, 42), Look.White, Look.End, true); }
+  static readonly string[] Kinds = { "lap", "wlp", "low", "ram", "cpu", "mid", "top" },
+    KindNames = { "\u0644\u0627\u0628\u062A\u0648\u0628", "\u0644\u0627\u0628\u062A\u0648\u0628 \u0636\u0639\u064A\u0641", "\u0628\u064A\u0633\u064A \u0636\u0639\u064A\u0641 \u0643\u062B\u064A\u0631", "\u0628\u064A\u0633\u064A \u0631\u0627\u0645\u0647 \u0642\u0644\u064A\u0644", "\u0628\u064A\u0633\u064A \u0645\u0639\u0627\u0644\u062C\u0647 \u0636\u0639\u064A\u0641", "\u0628\u064A\u0633\u064A \u0648\u0633\u0637", "\u0628\u064A\u0633\u064A \u0642\u0648\u064A", "\u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F", "\u062A\u0648\u064A\u0643 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631" },
+    KindDoes = { "\u0623\u0633\u0631\u0639 \u0648\u0647\u0648 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u062D\u0646", "\u0642\u0648\u064A\u060C \u0648\u064A\u0641\u0636\u0651\u064A \u0627\u0644\u0631\u0627\u0645 \u0628\u0639\u062F", "\u064A\u0648\u0642\u0641 \u0643\u0644 \u0634\u064A \u064A\u0633\u062D\u0628", "\u0642\u0648\u064A\u060C \u064A\u0641\u0636\u0651\u064A \u0627\u0644\u0631\u0627\u0645 \u0644\u0644\u0639\u0628\u0629", "\u0642\u0648\u064A\u060C \u064A\u0631\u064A\u0651\u062D \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0644\u0644\u0639\u0628\u0629", "\u064A\u0648\u0642\u0641 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0632\u0627\u064A\u062F\u0629", "\u064A\u0641\u062A\u062D \u0642\u0648\u0629 \u0627\u0644\u0643\u0631\u062A \u0648\u0627\u0644\u0646\u062A", "\u0648\u064A\u0631\u0641\u0639 \u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629", "\u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629 \u0644\u0644\u062C\u0647\u0627\u0632" };
+  static readonly Color[] KindColors = { Color.FromArgb(0x5B, 0xB8, 0xF5), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0xFF, 0xC9, 0x4D), Color.FromArgb(0x6F, 0xE0, 0xA8), Color.FromArgb(0xB4, 0xA6, 0xFF), Color.FromArgb(0xB4, 0xA6, 0xFF) };
+  static Rectangle Tile(int i) { return Look.R(W - 24 - 334 - i % 3 * 349, NewY + i / 3 * 200, 334, 190); }   // three in a row, the first on the right
+  void Pair(int i, Color c, Action on, Action off, out Btn a, out Btn b) {
+    int x = W - 24 - 334 - i % 3 * 349, y = NewY + i / 3 * 200 + 120; a = Make(tweaks, "", c, Look.Ink, 24, x + 122, y, 198, 56, on); b = Make(tweaks, "\u0631\u062C\u0651\u0639", Look.Grey, Look.White, 20, x + 14, y, 98, 56, off);
+  }
+  static string Kind(string mode) { int i = Array.IndexOf(Kinds, mode.Split('-')[0]); return i < 0 ? "" : KindNames[i]; }
+  // Which of the four this PC is, from its battery, memory, processor and graphics card.
+  int Mine() {
+    double gb = Win.Memory().Total / 1073741824.0; int threads = Environment.ProcessorCount; bool little = gb < 9, slow = threads <= 4;
+    if (battery) return little || slow ? 1 : 0;
+    return !realCard || little && slow ? 2 : little ? 3 : slow ? 4 : gb > 24 && threads >= 12 ? 6 : 5;
+  }
+  void Choose(int i) {
+    if (Has("KIND_" + Kinds[i].ToUpper())) { TryRate(delegate { Hide(true); }); return; }
+    if (i < 2 && !battery) { Cover("\u0647\u0630\u0627 \u0644\u0644\u0627\u0628\u062A\u0648\u0628 \u0628\u0633", "\u062C\u0647\u0627\u0632\u0643 \u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0645\u0643\u062A\u0628\u064A\u060C \u0627\u062E\u062A\u0631 \u0648\u0627\u062D\u062F \u0645\u0646 \u0627\u0644\u0628\u0627\u0642\u064A", false, Look.Coral, null, null, null, "\u0631\u062C\u0648\u0639"); return; }
+    int fit = Mine(); if (i == 6 && fit > 0 && fit < 5) { Cover("\u0647\u0630\u0627 \u0644\u0644\u062C\u0647\u0627\u0632 \u0627\u0644\u0642\u0648\u064A", "\u062C\u0647\u0627\u0632\u0643 \u0623\u0646\u0633\u0628 \u0644\u0647 \u00AB" + KindNames[fit] + "\u00BB", false, Look.Coral, null, "\u0634\u063A\u0651\u0644\u0647 \u0643\u0630\u0627", delegate { Tweak("top-on"); }, "\u0631\u062C\u0648\u0639"); return; }
+    Tweak(Kinds[i] + "-on");
+  }
+  // After a tweak for this kind of PC: the games' own settings too, if he wants. What it changed goes back with the tweak.
+  string GamesNote() { return Path.Combine(Badge.Dir, "kind_games.txt"); }
+  void AskGames(bool weak, Action then) {
+    Cover("\u0646\u0636\u0628\u0637 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0644\u0639\u0627\u0628\u0643 \u0628\u0639\u062F\u061F", weak ? "\u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0648\u0631\u0648\u0643\u064A\u062A \u0644\u064A\u0642 \u0648\u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0639\u0644\u0649 \u0648\u0636\u0639 \u0627\u0644\u0628\u0637\u0627\u0637\u0633" : "\u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0648\u0631\u0648\u0643\u064A\u062A \u0644\u064A\u0642 \u0648\u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0639\u0644\u0649 \u0623\u062D\u0633\u0646 \u0634\u064A", false, Look.Mint, null, "\u0627\u0636\u0628\u0637\u0647\u0627", delegate {
+      List<string> done = new List<string>(); string open = "";
+      foreach (Game g in games) if (g.Change != null) {
+        bool had = Files.CanUndo(g.Name); List<string> s = new List<string>(); foreach (Row r in g.Change) s.AddRange(r.Sets(weak ? r.Weak : r.Best)); string what = Files.Write(g, s);
+        if (what == "open") open += (open.Length > 0 ? " \u0648 " : "") + g.Name; if (what == "" && !had && Files.CanUndo(g.Name)) done.Add(g.Name);
+      }
+      try { if (done.Count > 0) File.WriteAllLines(GamesNote(), done.ToArray()); } catch { }
+      if (open.Length > 0) Cover("\u0645\u0627 \u0636\u0628\u0637\u0646\u0627 " + open, "\u0645\u0641\u062A\u0648\u062D\u0629 \u0627\u0644\u062D\u064A\u0646. \u0633\u0643\u0651\u0631\u0647\u0627 \u0648\u0627\u0636\u0628\u0637\u0647\u0627 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", false, Look.Amber, null, "\u0643\u0645\u0651\u0644", then, null); else then();
+    }, "\u0644\u0627"); no = then;
+  }
+  void GamesBack() { try { if (!File.Exists(GamesNote())) return; foreach (string n in File.ReadAllLines(GamesNote())) foreach (Game g in games) if (g.Name == n) Files.Back(g); File.Delete(GamesNote()); } catch { } }
+  void DrawKind(Graphics g, Rectangle r, int i) {   // a laptop, memory, a processor, lightning, or a gauge that shows how strong
+    Color c = KindColors[i]; float u = Look.K, x = r.X + r.Width / 2f, y = r.Y + r.Height / 2f;
+    using (Pen p = new Pen(c, 4.5f * u)) using (SolidBrush b = new SolidBrush(c)) {
+      p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+      if (i < 2) { using (GraphicsPath q = Look.Round(new RectangleF(x - 27 * u, y - 24 * u, 54 * u, 36 * u), 6 * u)) g.DrawPath(p, q); g.DrawLine(p, x - 37 * u, y + 22 * u, x + 37 * u, y + 22 * u); return; }
+      if (i == 3) { g.DrawRectangle(p, x - 34 * u, y - 16 * u, 68 * u, 28 * u); for (int k = 0; k < 3; k++) g.FillRectangle(b, x - 25 * u + k * 19 * u, y - 8 * u, 12 * u, 12 * u); for (int k = 0; k < 6; k++) g.DrawLine(p, x - 28 * u + k * 11.2f * u, y + 14 * u, x - 28 * u + k * 11.2f * u, y + 21 * u); return; }
+      if (i == 4) { g.DrawRectangle(p, x - 20 * u, y - 20 * u, 40 * u, 40 * u); g.FillRectangle(b, x - 9 * u, y - 9 * u, 18 * u, 18 * u); for (int k = -1; k < 2; k++) { float d = k * 12 * u; g.DrawLine(p, x + d, y - 22 * u, x + d, y - 30 * u); g.DrawLine(p, x + d, y + 22 * u, x + d, y + 30 * u); g.DrawLine(p, x - 22 * u, y + d, x - 30 * u, y + d); g.DrawLine(p, x + 22 * u, y + d, x + 30 * u, y + d); } return; }
+      if (i > 6) { g.FillPolygon(b, new PointF[] { new PointF(x + 6 * u, y - 30 * u), new PointF(x - 18 * u, y + 5 * u), new PointF(x - 2 * u, y + 5 * u), new PointF(x - 8 * u, y + 30 * u), new PointF(x + 18 * u, y - 7 * u), new PointF(x + 2 * u, y - 7 * u) }); return; }
+      using (Pen dim = new Pen(Color.FromArgb(70, 255, 255, 255), 8 * u)) { dim.StartCap = dim.EndCap = LineCap.Round; g.DrawArc(dim, x - 32 * u, y - 20 * u, 64 * u, 64 * u, 180, 180); }
+      p.Width = 8 * u; int turn = i == 2 ? 34 : i == 5 ? 90 : 158; g.DrawArc(p, x - 32 * u, y - 20 * u, 64 * u, 64 * u, 180, turn); p.Width = 4.5f * u; double a = Math.PI * (180 + turn) / 180; p.Color = Look.White;
+      g.DrawLine(p, x, y + 12 * u, x + (float)(Math.Cos(a) * 21 * u), y + 12 * u + (float)(Math.Sin(a) * 21 * u)); b.Color = Look.White; g.FillEllipse(b, x - 5 * u, y + 7 * u, 10 * u, 10 * u);
+    }
   }
   void DrawTweaks(Graphics g) {
-    Rectangle n = Look.R(24, NewY, W - 48, CardH);
-    using (GraphicsPath p = Look.Round(new RectangleF(n.X, n.Y, n.Width - 1, n.Height - 1), Look.S(20))) using (LinearGradientBrush b = new LinearGradientBrush(n, Color.FromArgb(205, 26, 33, 78), Color.FromArgb(220, 84, 74, 188), LinearGradientMode.Horizontal)) g.FillPath(b, p);
-    Look.Line(g, n, 20, Color.FromArgb(200, 188, 198, 255), Math.Max(1f, 2f * Look.K));
-    Card(g, NewY, "\u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F", "\u0623\u0642\u0648\u0649 \u0634\u064A\u060C \u0644\u0644\u062C\u0647\u0627\u0632 \u0627\u0644\u0636\u0639\u064A\u0641", Look.Coral, new string[] { "\u064A\u0648\u0642\u0641 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062B\u0642\u064A\u0644\u0629 \u0627\u0644\u0644\u064A \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u064A\u0631\u0641\u0639 \u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 \u0625\u0630\u0627 \u062A\u0642\u062F\u0631 \u0623\u0643\u062B\u0631", "\u064A\u0633\u0643\u0651\u0631 \u0643\u0644 \u0634\u064A \u064A\u0633\u062D\u0628 \u0642\u0628\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D \u0627\u0644\u0644\u0639\u0628\u0629" });
-    Look.Glass(g, Look.R(24, OldY, W - 48, CardH), 20);
-    Card(g, OldY, "\u062A\u0648\u064A\u0643 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631", "\u064A\u062E\u0644\u064A \u062C\u0647\u0627\u0632\u0643 \u0639\u0644\u0649 \u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629", Look.Amber, new string[] { battery ? "\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u064A\u0641\u062A\u062D \u0648\u064A\u0642\u0641\u0644 \u0623\u0633\u0631\u0639" : "\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A \u0639\u0644\u0649 \u0623\u0642\u0635\u0649 \u0642\u0648\u0629", "\u064A\u0648\u0642\u0641 \u0627\u0644\u0632\u0648\u0627\u064A\u062F \u0627\u0644\u0644\u064A \u062A\u0634\u062A\u063A\u0644 \u0648\u0631\u0627 \u0627\u0644\u0644\u0639\u0628\u0629", "\u0627\u0644\u0646\u062A \u0645\u0627 \u064A\u0646\u0627\u0645 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628" });
+    int mine = Mine();
+    for (int i = 0; i < 9; i++) {
+      Rectangle r = Tile(i), t; Func<int, int, int, int, Rectangle> at = delegate(int x, int y, int w, int h) { return new Rectangle(r.X + Look.S(x), r.Y + Look.S(y), Look.S(w), Look.S(h)); };
+      Look.Fill(g, r, 18, Color.FromArgb(185, 12, 18, 36)); Look.Line(g, r, 18, i == mine ? KindColors[i] : Color.FromArgb(70, 255, 255, 255), Math.Max(1f, (i == mine ? 3f : 1f) * Look.K));
+      DrawKind(g, at(14, 10, 88, i == mine ? 76 : 100), i); Look.Text(g, KindNames[i], 27, at(106, 14, 214, 46), Look.White, Look.End, true); Look.Text(g, KindDoes[i], 19, at(106, 64, 214, 36), Color.FromArgb(0xDD, 0xE4, 0xFF), Look.End, true);
+      if (i == mine) { t = at(8, 88, 100, 25); Look.Fill(g, t, 12, KindColors[i]); Look.Text(g, "\u0646\u0641\u0633 \u062C\u0647\u0627\u0632\u0643", 15, t, Look.Ink, Look.Mid, true); }
+    }
     Foot(g);
   }
   // ---- the start: his words, his Discord name and the pictures of the games, one after the other
@@ -1685,7 +1835,7 @@ public class MenuForm : Form {
   }
   void DrawShape(Graphics g, Btn b) {
     int i = int.Parse(b.Name.Substring(6)) - 1; bool on = dot[0] == i; Look.Glass(g, b.R, 14); if (on) Look.Line(g, b.R, 14, Look.Mint, Math.Max(2f, 4f * Look.K));
-    GameAim.Dot.Draw(g, i, GameAim.Dot.Colors[dot[1]], 3.2f * Look.K, b.R.X + b.R.Width / 2, b.R.Y + b.R.Height / 2); g.SmoothingMode = SmoothingMode.AntiAlias;
+    GameAim.Dot.Draw(g, i, GameAim.Dot.Colors[dot[1]], 2.3f * Look.K, b.R.X + b.R.Width / 2, b.R.Y + b.R.Height / 2); g.SmoothingMode = SmoothingMode.AntiAlias;
   }
   void DrawColour(Graphics g, Btn b) {
     int i = int.Parse(b.Name.Substring(7)) - 1; Rectangle r = b.R; if (dot[1] == i) { Look.Disc(g, r, Look.White); r.Inflate(-Look.S(5), -Look.S(5)); Look.Disc(g, r, Look.Ink); r.Inflate(-Look.S(4), -Look.S(4)); } else r.Inflate(-Look.S(9), -Look.S(9));
@@ -1862,11 +2012,12 @@ public class MenuForm : Form {
     rate = Win.Rate(); faster = Win.BestRate(); if (rate == 0 || faster <= rate + 5) faster = 0;
     Light(tweakOn, a && b && c, a && b && c ? lit : on); tweakOff.Show = a || b || c;
     Light(newOn, fresh && faster == 0, !fresh ? on : faster > 0 ? "\u0627\u0631\u0641\u0639 \u0627\u0644\u0634\u0627\u0634\u0629" : lit);
+    for (int i = 0; i < Kinds.Length; i++) { bool k = Has("KIND_" + Kinds[i].ToUpper()); Light(kindOn[i], k && faster == 0, !k ? "\u0634\u063A\u0651\u0644" : faster > 0 ? "\u0627\u0631\u0641\u0639 \u0627\u0644\u0634\u0627\u0634\u0629" : "\u0634\u063A\u0627\u0644 \u0627\u0644\u062D\u064A\u0646"); kindOff[i].Show = k || File.Exists(Path.Combine(Path.Combine(data, "KIND_" + Kinds[i].ToUpper()), "with.txt")); }
     newOff.Show = fresh || File.Exists(Path.Combine(Path.Combine(data, "NEW_TWEAK"), "with.txt")); dirty = true;
   }
   void Tweak(string mode) {
-    bool on = mode.EndsWith("on"), fresh = mode.StartsWith("new-"); string run = DateTime.Now.Ticks.ToString();
-    Cover(!on ? "\u0646\u0631\u062C\u0651\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644" : fresh ? "\u0646\u0631\u0643\u0651\u0628 \u0627\u0644\u062A\u0648\u064A\u0643 \u0627\u0644\u062C\u062F\u064A\u062F" : "\u0646\u0633\u0631\u0651\u0639 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
+    bool on = mode.EndsWith("on"), fresh = mode.Contains("-"); string run = DateTime.Now.Ticks.ToString();
+    Cover(!on ? "\u0646\u0631\u062C\u0651\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644" : fresh ? (mode.StartsWith("new-") ? "\u0646\u0631\u0643\u0651\u0628 \u0627\u0644\u062A\u0648\u064A\u0643 \u0627\u0644\u062C\u062F\u064A\u062F" : "\u0646\u0631\u0643\u0651\u0628 \u062A\u0648\u064A\u0643 " + Kind(mode)) : "\u0646\u0633\u0631\u0651\u0639 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
       "\u0627\u0636\u063A\u0637 Yes \u0648\u0627\u0633\u062A\u0646\u0649 \u062F\u0642\u064A\u0642\u0629 \u0623\u0648 \u062F\u0642\u064A\u0642\u062A\u064A\u0646", true, Look.Amber, null, null, null, null);
     Thread t = new Thread(delegate() {
       bool started = false;
@@ -1878,9 +2029,9 @@ public class MenuForm : Form {
       } catch { }
       Dictionary<string, string> r = started ? Result(run) : null;
       Later(delegate {
-        if (fresh && !on && r != null) RateBack();
+        if (fresh && !on && r != null) { RateBack(); if (!mode.StartsWith("new-")) GamesBack(); }
         RefreshTweak(); Judge(Win.Memory());
-        Action end = delegate { Finish(on, fresh, started, r); };
+        Action end = delegate { Finish(on, fresh, started, r); }; if (on && r != null && !mode.StartsWith("new-") && mode.Contains("-")) { Action last = end; end = delegate { AskGames(!mode.StartsWith("lap-") && !mode.StartsWith("mid-") && !mode.StartsWith("top-"), last); }; }
         if (fresh && on && r != null) AskRate(end); else end();
       });
     });
@@ -1900,7 +2051,7 @@ public class MenuForm : Form {
     int failed; int.TryParse(r["failed"], out failed);
     string title = on ? "\u062A\u0645! \u062C\u0647\u0627\u0632\u0643 \u0639\u0644\u0649 \u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629" : "\u062A\u0645! \u0631\u062C\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644";
     int stopped = 0; if (r.ContainsKey("stopped")) int.TryParse(r["stopped"], out stopped);
-    if (on && fresh) title = "\u062A\u0645! \u0627\u0644\u062A\u0648\u064A\u0643 \u0627\u0644\u062C\u062F\u064A\u062F \u0634\u063A\u0627\u0644";
+    if (on && fresh) title = "\u062A\u0645! \u0627\u0644\u062A\u0648\u064A\u0643 \u0634\u063A\u0627\u0644";
     if (failed > 0) title = "\u062A\u0645\u060C \u0628\u0633 " + failed + " \u0623\u0634\u064A\u0627\u0621 \u0645\u0627 \u0636\u0628\u0637\u062A";
     Color c = failed > 0 ? Look.Amber : Look.Mint;
     if (r["restart"] == "1")
@@ -1956,7 +2107,7 @@ using System; using System.Drawing; using System.Drawing.Drawing2D; using System
 // ------------------------------------------------------------------ aim dots: a small picture in the middle of the screen, on top of everything.
 // It only draws. It does not look at any game, does not touch one, and clicks go straight through it.
 public static class Dot {
-  public const int Shapes = 8;
+  public const int Shapes = 18;
   public static readonly Color[] Colors = new Color[] { Color.FromArgb(57, 255, 106), Color.FromArgb(0, 229, 255), Color.FromArgb(255, 48, 48), Color.FromArgb(255, 230, 0), Color.FromArgb(255, 74, 240), Color.FromArgb(255, 255, 255) };
   public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GAME_MENU"), Note = Path.Combine(Dir, "aim.txt");
   // shape, colour, size, on
@@ -1968,6 +2119,31 @@ public static class Dot {
   public static void Write(int[] v) { try { Directory.CreateDirectory(Dir); File.WriteAllText(Note, v[0] + " " + v[1] + " " + v[2] + " " + v[3]); } catch { } }
   public static bool Running() { Mutex m; try { if (!Mutex.TryOpenExisting("GAME_MENU_aim", out m)) return false; m.Dispose(); return true; } catch { return false; } }
 
+  // The shapes from the ninth on, as lines: x1, y1, x2, y2 ... from the middle; each row is one line, a first number of 1 closes it.
+  static readonly float[][][] Lines = new float[][][] {
+    new float[][] { new float[] { 1, 0, -8, 8, 0, 0, 8, -8, 0 } },                                                                                  // diamond
+    new float[][] { new float[] { 1, -7, -7, 7, -7, 7, 7, -7, 7 } },                                                                                // square with a dot
+    new float[][] { new float[] { 1, 0, -9, 8, 5, -8, 5 } },                                                                                        // triangle with a dot
+    new float[][] { new float[] { 0, -7, 7, 0, 0, 7, 7 } },                                                                                         // arrow: its tip is the middle
+    new float[][] { new float[] { 0, -7, 7, 0, 0, 7, 7 }, new float[] { 0, -7, 13, 0, 6, 7, 13 } },                                                 // two arrows
+    new float[][] { new float[] { 0, 0, -10, 0, -6 }, new float[] { 0, 0, 10, 0, 6 }, new float[] { 0, -10, 0, -6, 0 }, new float[] { 0, 10, 0, 6, 0 } },   // ring with four marks
+    new float[][] { new float[] { 0, -8, -4, -8, -8, -4, -8 }, new float[] { 0, 4, -8, 8, -8, 8, -4 }, new float[] { 0, 8, 4, 8, 8, 4, 8 }, new float[] { 0, -4, 8, -8, 8, -8, 4 } },   // corners with a dot
+    new float[][] { new float[] { 0, 0, 3, 0, 10 }, new float[] { 0, -2.6f, -1.5f, -8.6f, -5 }, new float[] { 0, 2.6f, -1.5f, 8.6f, -5 } }          // three lines
+  };
+  static void More(Graphics g, Brush b, int shape, float o, float u, float x, float y) {
+    int k = shape - 8; if (k < 0) return;
+    if (k < Lines.Length) using (Pen p = new Pen(b, 2f * u + 2 * o)) {
+      p.LineJoin = LineJoin.Round; p.StartCap = p.EndCap = LineCap.Round;
+      foreach (float[] l in Lines[k]) { PointF[] q = new PointF[l.Length / 2]; for (int i = 0; i < q.Length; i++) q[i] = new PointF(x + l[1 + 2 * i] * u, y + l[2 + 2 * i] * u); if (l[0] == 1) g.DrawPolygon(p, q); else g.DrawLines(p, q); }
+      if (k == 1 || k == 2 || k == 6) { float d = 1.5f * u + o; g.FillEllipse(b, x - d, y - d, 2 * d, 2 * d); }
+      if (k == 5) g.DrawEllipse(p, x - 5 * u, y - 5 * u, 10 * u, 10 * u);
+    }
+    using (GraphicsPath s = new GraphicsPath()) {
+      if (k == 8) { s.AddBezier(x, y + 6.5f * u, x - 12 * u, y - 1.5f * u, x - 6 * u, y - 10 * u, x, y - 3.4f * u); s.AddBezier(x, y - 3.4f * u, x + 6 * u, y - 10 * u, x + 12 * u, y - 1.5f * u, x, y + 6.5f * u); s.CloseFigure(); }   // heart
+      if (k == 9) { PointF[] q = new PointF[10]; for (int i = 0; i < 10; i++) { double r = (i % 2 == 0 ? 8.5 : 3.6) * u, w = -Math.PI / 2 + i * Math.PI / 5; q[i] = new PointF(x + (float)(Math.Cos(w) * r), y + (float)(Math.Sin(w) * r)); } s.AddPolygon(q); }   // star
+      if (k > 7) { if (o > 0) using (Pen p = new Pen(b, 2 * o)) { p.LineJoin = LineJoin.Round; g.DrawPath(p, s); } g.FillPath(b, s); }
+    }
+  }
   static void Bar(Graphics g, Brush b, float x, float y, float l, float t, float w, float h) { g.FillRectangle(b, x + l, y + t, w, h); }
   // Drawn twice: first a little fatter in black, so it shows on snow too.
   public static void Draw(Graphics g, int shape, Color c, float u, float x, float y) {
@@ -1982,6 +2158,7 @@ public static class Dot {
         }
         if (shape == 2) { g.SmoothingMode = SmoothingMode.None; Bar(g, b, x, y, -l - o, -t / 2 - o, 2 * l + 2 * o, t + 2 * o); Bar(g, b, x, y, -t / 2 - o, -l - o, t + 2 * o, 2 * l + 2 * o); }
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        More(g, b, shape, o, u, x, y);
         if (shape == 0 || shape == 4 || shape == 5) { float d = (shape == 0 ? 2.6f : 1.5f) * u + o; g.FillEllipse(b, x - d, y - d, 2 * d, 2 * d); }
         if (shape == 3 || shape == 4) using (Pen p = new Pen(b, 1.8f * u + 2 * o)) g.DrawEllipse(p, x - 7f * u, y - 7f * u, 14f * u, 14f * u);
         if (shape == 7) using (Pen p = new Pen(b, 2f * u + 2 * o)) for (int q = 0; q < 4; q++) { float sx = q % 2 == 0 ? 1 : -1, sy = q < 2 ? 1 : -1, a = 2.4f * u - o * 0.7f, e = 7f * u + o * 0.7f; g.DrawLine(p, x + sx * a, y + sy * a, x + sx * e, y + sy * e); }
