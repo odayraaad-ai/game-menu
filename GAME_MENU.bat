@@ -842,6 +842,7 @@ static class Look {
   }
   // Placed by its ink, and made smaller when it would not fit, so no word is ever cut off.
   public static void Text(Graphics g, string s, int px, Rectangle r, Color c, TextFormatFlags align, bool arabic) {
+    s = Lang.T(s); if (Lang.En && arabic) arabic = Lang.Arabic(s);
     if (string.IsNullOrEmpty(s) || r.Width < 1 || r.Height < 1) return;
     string key = s + "|" + px + "|" + r.Width + "|" + r.Height + "|" + c.ToArgb() + "|" + (int)align + arabic; Bitmap b;
     if (!words.TryGetValue(key, out b)) {
@@ -1479,7 +1480,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 13;
+  public const int Version = 15;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -1583,8 +1584,7 @@ public partial class MenuForm : Form {
     icons = new Icon[games.Length]; for (int i = 0; i < games.Length; i++) { icons[i] = Win.IconOf(games[i].Shortcut(), Look.S(124)) ?? Win.IconOf(games[i].Picture, Look.S(124)); if (icons[i] == null && games[i].Name == "For Honor") try { using (Bitmap k = Knight.Draw(Look.S(124))) icons[i] = Icon.FromHandle(k.GetHicon()); } catch { } }
 
     Make(top, "\u00D7", Look.Grey, Look.White, 34, 24, 26, 52, 52, delegate { Close(); }).Name = "Close"; Make(top, "\u2013", Look.Grey, Look.White, 22, 84, 26, 52, 52, delegate { WindowState = FormWindowState.Minimized; }).Name = "Minimize"; foreach (Btn b in top) b.Arabic = false;
-    renew = Make(home, "\u062A\u062D\u062F\u064A\u062B", Look.Amber, Look.Ink, 34, W / 2 - 210, 626, 420, 74, delegate { Renew(); }); renew.Name = "Update"; renew.Show = false;
-    BuildSide(); sizeWas = Skin.Now[3]; BuildTools(); Dress();
+    BuildSide(); renew = renewDown; sizeWas = Skin.Now[3]; BuildTools(); Dress();
     for (int i = 0; i < games.Length; i++) {
       Game g = games[i]; int x = TileX(i);
       Make(home, "\u0627\u0644\u0639\u0628", Look.Mint, Look.Ink, 34, x + 14, TileY + 298, TileW - 28, 94, delegate { Launch(g); }).Name = "Play " + g.Name;
@@ -2006,7 +2006,7 @@ public partial class MenuForm : Form {
       if (!ok) { Later(delegate { quiet = false; Cover("\u0645\u0627 \u0644\u0642\u064A\u062A " + g.Name, "\u062A\u0623\u0643\u062F \u0625\u0646 \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u062C\u0647\u0627\u0632\u0643", false, Look.Coral, null, null, null, "\u0631\u062C\u0648\u0639"); }); return; }
       Thread.Sleep(7000);
       if (strong) Win.Quiet();   // Steam may have opened its helpers only now
-      Later(delegate { Close(); });   // nothing of the menu stays running next to the game
+      Session(g); Later(delegate { cover = false; quiet = false; WindowState = FormWindowState.Minimized; Speak(); });   // it stays, minimized, and draws nothing
     });
     t.IsBackground = true; t.Start();
   }
@@ -2107,7 +2107,7 @@ class Boot { public string Name, Key; public bool On, Mine; }
 
 static class Shelf {   // the games on this PC: from Steam, from Epic, and the ones added by hand
   public static readonly string Mine = Path.Combine(Badge.Dir, "my_games.txt"), Recent = Path.Combine(Badge.Dir, "recent.txt"), Set = Path.Combine(Badge.Dir, "profiles.txt");
-  static string Field(string t, string name) { System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "\"" + name + "\"\\s+\"([^\"]*)\""); return m.Success ? m.Groups[1].Value : null; }
+  public static string Field(string t, string name) { System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "\"" + name + "\"\\s+\"([^\"]*)\""); return m.Success ? m.Groups[1].Value : null; }
   public static string Plain(string n) { StringBuilder b = new StringBuilder(); foreach (char c in n.ToLowerInvariant()) if (char.IsLetterOrDigit(c)) b.Append(c); return b.ToString(); }
   static string[] Lines(string file) { try { return File.ReadAllLines(file); } catch { return new string[0]; } }
   static void Keep(string file, List<string> l) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(file, l.ToArray()); } catch { } }
@@ -2184,7 +2184,7 @@ static class Skin {   // colour, moving lights, see-through and size of the menu
 
 public partial class MenuForm {
   const int Side = 216, PTool = 4, PSub = 5, THud = 0, TCap = 1, TScreen = 2, TMouse = 3, TKeys = 4, TNet = 5, TLook = 6, TBoot = 7, TClean = 8, TQuick = 9, TProfile = 10, TDash = 11, TOne = 12, TProf = 13, TAuto = 14, TMods = 15, TLib = 16, TBack = 17, TFind = 18;
-  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B" },
+  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B", "\u0627\u0644\u0645\u0631\u0643\u0632", "", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F" },
     ToolDoes = { "FPS \u0648\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A", "\u062B\u0628\u0651\u062A \u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u0639\u0628\u0629", "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 Hz", "\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u062A\u0633\u0627\u0631\u0639", "\u0623\u0632\u0631\u0627\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0628\u0646\u0642 \u0648\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "\u0623\u0644\u0648\u0627\u0646 \u0648 RGB \u0648\u062D\u062C\u0645", "\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "\u0635\u0648\u062A\u060C \u0646\u062A\u060C \u0637\u0627\u0642\u0629" };
   static readonly int[] DoorIcon = { 0, 1, 6, 10, 4, 5, 3, 7, 8, 9 };
   static readonly Color[] ToolColors = { Color.FromArgb(0x6F, 0xE0, 0xA8), Color.FromArgb(0xFF, 0xC9, 0x4D), Color.FromArgb(0x5B, 0xB8, 0xF5), Color.FromArgb(0xE0, 0x7B, 0xE8), Color.FromArgb(0xFF, 0x9A, 0x5C), Color.FromArgb(0x5F, 0xD9, 0xE8), Color.FromArgb(0xB4, 0xA6, 0xFF), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0x9F, 0xE0, 0x6F), Color.FromArgb(0xC2, 0xCE, 0xE8) };
@@ -2205,7 +2205,7 @@ public partial class MenuForm {
   static Row CapOf(Game g) { return g == null || g.Change == null ? null : Array.Find(g.Change, delegate(Row r) { return Array.IndexOf(Caps, r.Name) >= 0; }); }
 
   void Lay() {   // the buttons of the open tool
-    over = held = focus = null; sub.Clear(); Make(sub, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 22, 24, 104, 130, 52, delegate { if (tool == TProfile) OpenTool(TLib); else { Quit(); page = tool <= 9 ? PTool : PHome; Speak(); } }).Show = tool <= TProfile; LayMore();
+    over = held = focus = null; sub.Clear(); Make(sub, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 22, 24, 104, 130, 52, delegate { if (tool == TProfile) OpenTool(TLib); else if (tool == TMod) OpenTool(TMods); else if (tool == TList) OpenTool(now.Cat == 7 ? TLab : TCenter); else { Quit(); page = tool <= 9 ? PTool : PHome; Speak(); } }).Show = tool <= TProfile; LayMore();
     if (tool == THud) {
       int[] v = GameAim.Hud.Read(); bool on = v[0] == 1; Btn b = Make(sub, on ? "\u0634\u064A\u0644\u0647 \u0645\u0646 \u0627\u0644\u0634\u0627\u0634\u0629" : "\u062D\u0637\u0647 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", on ? Look.Coral : Look.Mint, Look.Ink, 30, 24, 596, 400, 96, delegate { SetHud(!on, true); Lay(); dirty = true; }); b.Name = "Hud";
       Row5(214, 58, new string[] { "FPS", "CPU", "GPU", "RAM", "Ping" }, delegate(int i) { return (v[1] >> i & 1) == 1; }, delegate(int i) { int next = v[1] ^ 1 << i; if (next == 0) return; v[1] = next; GameAim.Hud.Write(v); if (i == 0 && (next & 1) == 1 && v[0] == 1) GameAim.Hud.StartCount(self); });
@@ -2290,6 +2290,7 @@ public partial class MenuForm {
   // ---- keys
   static string KeyName(int k) { Keys b = (Keys)(k & 0xFFFF); string n = b >= Keys.D0 && b <= Keys.D9 ? b.ToString().Substring(1) : b == Keys.PageUp ? "PageUp" : b == Keys.PageDown ? "PageDown" : b.ToString(); return ((k & (int)Keys.Control) != 0 ? "Ctrl + " : "") + ((k & (int)Keys.Alt) != 0 ? "Alt + " : "") + ((k & (int)Keys.Shift) != 0 ? "Shift + " : "") + n; }
   protected override bool ProcessCmdKey(ref Message m, Keys k) {
+    if (k == (Keys.Control | Keys.K) && listen < 0 && !cover && !hello) { find = ""; OpenTool(TFind); return true; }
     if (listen < 0 || page != PSub || tool != TKeys || cover) return base.ProcessCmdKey(ref m, k);
     Keys b = k & Keys.KeyCode; if (b == Keys.ControlKey || b == Keys.ShiftKey || b == Keys.Menu || b == Keys.LWin || b == Keys.RWin) return true;
     if (b == Keys.Escape) { listen = -1; Lay(); dirty = true; return true; } int[] v = GameAim.Hud.ReadKeys();
@@ -2308,7 +2309,7 @@ public partial class MenuForm {
   }
 
   // ---- the PC
-  static string Reg(string path, string name) { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path)) { object o = k == null ? null : k.GetValue(name); return o == null ? null : o.ToString().Trim(); } } catch { return null; } }
+  internal static string Reg(string path, string name) { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path)) { object o = k == null ? null : k.GetValue(name); return o == null ? null : o.ToString().Trim(); } } catch { return null; } }
   string[][] Facts() {
     List<string[]> l = new List<string[]>(); string cpu = Reg("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString"), card = null; if (cpu != null) cpu = System.Text.RegularExpressions.Regex.Replace(cpu.Replace("(R)", "").Replace("(TM)", "").Replace(" CPU", ""), "\\s+", " ");
     for (int i = 0; i < 16; i++) { string p = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\" + i.ToString("0000"), n = Reg(p, "DriverDesc"); if (n == null || n.StartsWith("Microsoft")) continue; long mem; string q = Reg(p, "HardwareInformation.qwMemorySize"); if (long.TryParse(q, out mem) && mem > 1L << 29) n += "  " + Math.Round(mem / 1073741824.0) + " GB"; if (card == null || !Win.RealCard(new string[] { card })) card = n; }
@@ -2338,6 +2339,9 @@ public partial class MenuForm {
       if (i == 6) { using (GraphicsPath q = Look.Round(new RectangleF(x - 33 * u, y - 28 * u, 66 * u, 42 * u), 6 * u)) g.DrawPath(p, q); g.DrawLine(p, P(0, 16), P(0, 28)); g.DrawLine(p, P(-16, 28), P(16, 28)); }
       if (i == 7) { g.DrawArc(p, x - 26 * u, y - 24 * u, 52 * u, 52 * u, 300, 300); g.DrawLine(p, P(0, -32), P(0, -4)); }
       if (i == 8) { g.DrawLine(p, P(24, -30), P(2, -2)); g.FillPolygon(s, new PointF[] { P(-6, -8), P(10, 6), P(-6, 30), P(-32, 12) }); }
+      if (i == 19) { for (int k = 0; k < 4; k++) { g.DrawLine(p, P(-6, -24 + k * 16), P(30, -24 + k * 16)); g.FillRectangle(s, x - 32 * u, y + (-29 + k * 16) * u, 12 * u, 10 * u); } }
+      if (i == 20) { g.DrawArc(p, x - 20 * u, y - 44 * u, 40 * u, 56 * u, 0, 180); g.DrawLine(p, P(-20, -18), P(20, -18)); g.DrawArc(p, x - 34 * u, y - 16 * u, 22 * u, 20 * u, 90, 180); g.DrawArc(p, x + 12 * u, y - 16 * u, 22 * u, 20 * u, 270, 180); g.DrawLine(p, P(0, 13), P(0, 26)); g.DrawLine(p, P(-14, 28), P(14, 28)); }
+      if (i == 21) { g.DrawLine(p, P(-10, -30), P(10, -30)); g.DrawLines(p, new PointF[] { P(-6, -30), P(-6, -8), P(-26, 26), P(26, 26), P(6, -8), P(6, -30) }); g.FillPolygon(s, new PointF[] { P(-15, 8), P(15, 8), P(24, 24), P(-24, 24) }); }
       if (i == 10) { using (GraphicsPath q = Look.Round(new RectangleF(x - 21 * u, y - 32 * u, 42 * u, 64 * u), 21 * u)) g.DrawPath(p, q); g.DrawLine(p, P(0, -18), P(0, -6)); }
       if (i == 11) { g.DrawArc(p, x - 25 * u, y - 25 * u, 50 * u, 50 * u, 200, 290); g.FillPolygon(s, new PointF[] { P(-36, -12), P(-12, -8), P(-29, 9) }); g.DrawLine(p, P(0, -11), P(0, 2)); g.DrawLine(p, P(0, 2), P(9, 7)); }
       if (i == 12) { g.DrawEllipse(p, x - 28 * u, y - 28 * u, 40 * u, 40 * u); p.Width = 8 * u; g.DrawLine(p, P(12, 12), P(28, 28)); }
@@ -2353,7 +2357,7 @@ public partial class MenuForm {
   void Band(Graphics g, string s, int y) { Look.Text(g, s, 24, Look.R(444, y, 612, 36), Look.White, Look.End, true); }
   void DrawHub(Graphics g) { Foot(g); }
   void DrawSub(Graphics g) {
-    string name = tool == TProfile ? "\u0628\u0631\u0648\u0641\u0627\u064A\u0644" : ToolNames[tool], say = hint; Look.Text(g, name, 38, Look.R(660, 100, 396, 60), Look.White, Look.End, true);
+    string name = tool == TProfile ? "\u0628\u0631\u0648\u0641\u0627\u064A\u0644" : tool == TList ? now.Name : ToolNames[tool], say = hint; Look.Text(g, name, 38, Look.R(660, 100, 396, 60), Look.White, Look.End, true);
     if (tool == THud) {
       Rectangle v = Look.R(24, 176, 400, 404); Color a = Color.FromArgb(255, 122, 146, 172), z = Color.FromArgb(255, 206, 190, 160); using (GraphicsPath p = Look.Round(new RectangleF(v.X, v.Y, v.Width - 1, v.Height - 1), Look.S(20))) { Region was = g.Clip; g.SetClip(p); using (LinearGradientBrush b = new LinearGradientBrush(v, a, z, LinearGradientMode.Vertical)) g.FillRectangle(b, v); using (SolidBrush b = new SolidBrush(Color.FromArgb(255, 88, 78, 66))) g.FillRectangle(b, v.X, v.Y + v.Height * 62 / 100, v.Width, v.Height); g.Clip = was; } Look.Line(g, v, 20, Look.Edge, Math.Max(1f, 2f * Look.K));
       int[] h = GameAim.Hud.Read(), n = { -1, meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram, meter == null ? -1 : meter.Ping }; using (Bitmap b = GameAim.Hud.Draw(h, Look.K, n)) if (b != null) g.DrawImage(b, h[2] % 2 == 0 ? v.X + Look.S(16) : v.Right - Look.S(16) - b.Width, h[2] < 2 ? v.Y + Look.S(16) : v.Bottom - Look.S(16) - b.Height, b.Width, b.Height);
@@ -2407,7 +2411,7 @@ static class Diary {
 // ------------------------------------------------------------------ single tweaks: each one is a few values of this user, so no administrator is needed, and each goes back on its own
 class Tw { public string Id, Name, Does; public int Kind; public string[] Sets; }   // Kind: 0 games, 1 speed, 2 mouse and keyboard, 3 privacy. A set = "key|value name|d or s|on|what Windows has by itself (- = nothing)"
 static class One {
-  const string CV = "Software\\Microsoft\\Windows\\CurrentVersion\\", CDM = CV + "ContentDeliveryManager", Bar = "Software\\Microsoft\\GameBar", Acc = "Control Panel\\Accessibility\\";
+  const string CV = "Software\\Microsoft\\Windows\\CurrentVersion\\", CDM = CV + "ContentDeliveryManager", Adv = CV + "Explorer\\Advanced", Bar = "Software\\Microsoft\\GameBar", Acc = "Control Panel\\Accessibility\\";
   static readonly string Note = Path.Combine(Badge.Dir, "single.txt");
   static Tw T(string id, int kind, string name, string does, params string[] sets) { return new Tw { Id = id, Kind = kind, Name = name, Does = does, Sets = sets }; }
   public static readonly Tw[] All = {
@@ -2426,7 +2430,10 @@ static class One {
     T("silent", 3, "\u0628\u062F\u0648\u0646 \u062A\u0646\u0632\u064A\u0644 \u0644\u062D\u0627\u0644\u0647", "\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0645\u0627 \u064A\u0646\u0632\u0651\u0644 \u0628\u0631\u0627\u0645\u062C \u0645\u0646 \u0639\u0646\u062F\u0647", CDM + "|SilentInstalledAppsEnabled|d|0|1"),
     T("tailor", 3, "\u0628\u062F\u0648\u0646 \u062A\u062E\u0635\u064A\u0635", "\u0628\u064A\u0627\u0646\u0627\u062A\u0643 \u0645\u0627 \u062A\u0646\u0633\u062A\u062E\u062F\u0645 \u0644\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", CV + "Privacy|TailoredExperiencesWithDiagnosticDataEnabled|d|0|1"),
     T("track", 3, "\u0644\u0627 \u064A\u062D\u0641\u0638 \u0648\u0634 \u062A\u0641\u062A\u062D", "\u0645\u0627 \u064A\u0633\u062C\u0644 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0644\u064A \u062A\u0641\u062A\u062D\u0647\u0627", CV + "Explorer\\Advanced|Start_TrackProgs|d|0|1"),
-    T("typing", 3, "\u0644\u0627 \u064A\u062A\u0639\u0644\u0645 \u0643\u062A\u0627\u0628\u062A\u0643", "\u0645\u0627 \u064A\u062C\u0645\u0639 \u0627\u0644\u0644\u064A \u062A\u0643\u062A\u0628\u0647", "Software\\Microsoft\\InputPersonalization|RestrictImplicitTextCollection|d|1|0", "Software\\Microsoft\\InputPersonalization|RestrictImplicitInkCollection|d|1|0") };
+    T("typing", 3, "\u0644\u0627 \u064A\u062A\u0639\u0644\u0645 \u0643\u062A\u0627\u0628\u062A\u0643", "\u0645\u0627 \u064A\u062C\u0645\u0639 \u0627\u0644\u0644\u064A \u062A\u0643\u062A\u0628\u0647", "Software\\Microsoft\\InputPersonalization|RestrictImplicitTextCollection|d|1|0", "Software\\Microsoft\\InputPersonalization|RestrictImplicitInkCollection|d|1|0"),
+    T("ext", 4, "\u0628\u064A\u0651\u0646 \u0646\u0648\u0639 \u0627\u0644\u0645\u0644\u0641", "\u062A\u0634\u0648\u0641 exe \u0648 png \u0648\u063A\u064A\u0631\u0647\u0627", Adv + "|HideFileExt|d|0|1"), T("hidden", 4, "\u0628\u064A\u0651\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u062E\u0641\u064A\u0629", "\u062A\u0637\u0644\u0639 \u0628\u0644\u0648\u0646 \u062E\u0641\u064A\u0641", Adv + "|Hidden|d|1|2"), T("thispc", 4, "\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A \u062A\u0641\u062A\u062D \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643", "\u0628\u062F\u0644 Quick access", Adv + "|LaunchTo|d|1|-"),
+    T("dark", 4, "\u0648\u064A\u0646\u062F\u0648\u0632 \u0623\u0633\u0648\u062F", "\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0648\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", CV + "Themes\\Personalize|AppsUseLightTheme|d|0|1", CV + "Themes\\Personalize|SystemUsesLightTheme|d|0|1"), T("view", 4, "\u0634\u064A\u0644 \u0632\u0631 Task View", "\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645 \u0623\u0646\u0638\u0641", Adv + "|ShowTaskViewButton|d|0|1"), T("search", 4, "\u0628\u062D\u062B \u0635\u063A\u064A\u0631", "\u0623\u064A\u0642\u0648\u0646\u0629 \u0628\u062F\u0644 \u0627\u0644\u0645\u0631\u0628\u0639 \u0627\u0644\u0643\u0628\u064A\u0631", CV + "Search|SearchboxTaskbarMode|d|1|-"), T("small", 4, "\u0623\u064A\u0642\u0648\u0646\u0627\u062A \u0635\u063A\u064A\u0631\u0629", "\u0634\u0631\u064A\u0637 \u0645\u0647\u0627\u0645 \u0623\u0646\u062D\u0641", Adv + "|TaskbarSmallIcons|d|1|0"),
+    T("sec", 5, "\u0627\u0644\u062B\u0648\u0627\u0646\u064A \u0641\u064A \u0627\u0644\u0633\u0627\u0639\u0629", "\u064A\u0639\u0631\u0636\u0647\u0627 \u0628\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", Adv + "|ShowSecondsInSystemClock|d|1|-"), T("shake", 5, "\u0648\u0642\u0651\u0641 \u0647\u0632 \u0627\u0644\u0646\u0627\u0641\u0630\u0629", "\u0645\u0627 \u062A\u0646\u0632\u0644 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0644\u062D\u0627\u0644\u0647\u0627", Adv + "|DisallowShaking|d|1|-"), T("boot", 5, "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0623\u0633\u0631\u0639", "\u0628\u062F\u0648\u0646 \u0627\u0646\u062A\u0638\u0627\u0631 \u0628\u0639\u062F \u0627\u0644\u062F\u062E\u0648\u0644", CV + "Explorer\\Serialize|StartupDelayInMSec|d|0|-"), T("hang", 5, "\u0625\u0637\u0641\u0627\u0621 \u0623\u0633\u0631\u0639", "\u0645\u0627 \u064A\u0633\u062A\u0646\u0649 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u0645\u0639\u0644\u0642", "Control Panel\\Desktop|HungAppTimeout|s|2000|-", "Control Panel\\Desktop|WaitToKillAppTimeout|s|4000|-") };
   public static readonly string[] ProfileNames = { "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u062E\u0635\u0648\u0635\u064A\u0629", "\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A", "\u0639\u0644\u0649 \u0643\u064A\u0641\u0643" }, ProfileEnglish = { "Gaming", "Performance", "Privacy", "Default", "Custom" };
   static readonly string[] Picks = { "gamemode dvr nexus accel sticky", "gamemode dvr anim glass menus back repeat", "adid tips silent tailor track typing", "" };
   static readonly string Own = Path.Combine(Badge.Dir, "custom.txt");
@@ -2455,11 +2462,13 @@ static class One {
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SpiMouse(uint what, uint a, ref Three b, uint how);
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SpiGet(uint what, uint a, ref int b, uint how);
   [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", CharSet = CharSet.Unicode)] static extern bool SpiText(uint what, uint a, string b, uint how);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SendNotifyMessageW(IntPtr h, uint m, IntPtr w, string l);
   static int Num(string key, string name, int or) { int n; return int.TryParse(Value(key, name), out n) ? n : or; }
   public static void Live(string id) {   // Windows reads these again at once; the others count from the next sign-in
     try {
       if (id == "accel") { Three t = new Three(); t.A = Num("Control Panel\\Mouse", "MouseThreshold1", 6); t.B = Num("Control Panel\\Mouse", "MouseThreshold2", 10); t.C = Num("Control Panel\\Mouse", "MouseSpeed", 1); SpiMouse(4, 0, ref t, 2); }
       if (id == "repeat") { Spi(0x17, (uint)Num("Control Panel\\Keyboard", "KeyboardDelay", 1), IntPtr.Zero, 2); Spi(0x0B, (uint)Num("Control Panel\\Keyboard", "KeyboardSpeed", 31), IntPtr.Zero, 2); }
+      if (id == "dark" || Array.Exists(All, delegate(Tw t) { return t.Id == id && t.Kind >= 4; })) SendNotifyMessageW((IntPtr)0xFFFF, 0x1A, IntPtr.Zero, id == "dark" ? "ImmersiveColorSet" : "TraySettings");
       if (id == "cursor") Spi(0x57, 0, IntPtr.Zero, 0);
     } catch { }
   }
@@ -2505,6 +2514,12 @@ static class Mods {
   static string Kind(string id) { return id.StartsWith("cur") ? "cur" : id.StartsWith("wall") ? "wall" : "aim"; }
   static List<string[]> Notes() { List<string[]> l = new List<string[]>(); try { foreach (string s in File.ReadAllLines(Note)) { string[] p = s.Split(new char[] { '|' }, 4); if (p.Length == 4) l.Add(p); } } catch { } return l; }   // kind, mod, version, what was there before
   static void Save(List<string[]> l) { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(Note, l.ConvertAll<string>(delegate(string[] p) { return string.Join("|", p); }).ToArray()); }
+  static readonly string Love = Path.Combine(Badge.Dir, "loved.txt");
+  public static List<string> Loved() { List<string> l = new List<string>(); try { foreach (string s in File.ReadAllText(Love).Split(' ')) if (Array.Exists(All, delegate(Mod m) { return m.Id == s; })) l.Add(s); } catch { } return l; }
+  public static void Loved(List<string> l) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Love, string.Join(" ", l.ToArray())); } catch { } }
+  public static bool Whole(Mod m) {   // the file is still the one the menu made
+    try { if (m.Id.StartsWith("cur")) { string f = One.Value(Cur, "Arrow"); return f == Path.Combine(Dir, m.Id + ".cur") && Convert.ToBase64String(File.ReadAllBytes(f)) == Convert.ToBase64String(CurFile(m)); } if (m.Id.StartsWith("wall")) return new FileInfo(Path.Combine(Dir, m.Id + ".bmp")).Length > 1000; return GameAim.Dot.Read()[0] == (m.Id == "aim1" ? 1 : m.Id == "aim2" ? 16 : 17); } catch { return false; }
+  }
   public static bool On(Mod m) { return Notes().Exists(delegate(string[] p) { return p[1] == m.Id; }); }
   public static bool Install(Mod m) {
     try {
@@ -2558,16 +2573,16 @@ static class Mods {
 
 public partial class MenuForm {
   // ---------------------------------------------------------------- the list on the left
-  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TMods, PAim, PTool, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 13, 17, 9, 11 };
+  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0631\u0643\u0632", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TCenter, 100 + TMods, PAim, PTool, 900, 100 + TLab, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 19, 13, 17, 9, 20, 21, 11 };
   int group, prof, onlyFor; string find = ""; List<string> custom; List<string[]> advice = new List<string[]>(); bool scanning, testing; string[][] health; Dictionary<string, bool> applied = new Dictionary<string, bool>(); readonly Dictionary<string, Bitmap> shots = new Dictionary<string, Bitmap>();
   void BuildSide() {
-    for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 128 + i * 57, Side - 24, 51, delegate { if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
-    Btn s = Make(top, "\u0628\u062D\u062B", Look.Grey, Look.White, 21, 470, 26, 586, 52, delegate { OpenTool(TFind); }); s.Name = "Search"; s.Art = DrawSearch;
+    for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 112 + i * 44, Side - 24, 40, delegate { if (SideTo[n] == 900) OpenFeat(Centre.Get("award")); else if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
+    Btn s = Make(top, "\u0628\u062D\u062B", Look.Grey, Look.White, 21, 580, 26, 476, 52, delegate { OpenTool(TFind); }); s.Name = "Search"; s.Art = DrawSearch; BuildEnd();
   }
-  bool SideOn(int i) { int to = SideTo[i]; if (to >= 100) return page == PSub && (tool == to - 100 || tool == TProfile && to - 100 == TLib); return page == to || page == PGame && to == PHome || page == PSub && tool <= 9 && to == PTool; }
+  bool SideOn(int i) { int to = SideTo[i]; if (page == PSub && tool == TList && now != null) return now.Id == "award" ? to == 900 : to == 100 + (now.Cat == 7 ? TLab : TCenter); if (page == PSub && tool == TMod) return to == 100 + TMods; if (to == 900) return false; if (to >= 100) return page == PSub && (tool == to - 100 || tool == TProfile && to - 100 == TLib); return page == to || page == PGame && to == PHome || page == PSub && tool <= 9 && to == PTool; }
   void DrawSideBack(Graphics g) {
     using (SolidBrush b = new SolidBrush(Color.FromArgb(225, 13, 14, 20))) g.FillRectangle(b, 0, 0, Look.S(Side), ui.H); using (SolidBrush b = new SolidBrush(Color.FromArgb(120, Skin.Accent))) g.FillRectangle(b, Look.S(Side) - Look.S(2), 0, Look.S(2), ui.H);
-    Look.Text(g, "GAME MENU", 26, Look.R(-Side + 12, 24, Side - 24, 46), Look.White, Look.Mid, false); Look.Text(g, "Discord: 8go6", 17, Look.R(-Side + 12, 72, Side - 24, 28), Skin.Accent, Look.Mid, false); if (latest) Look.Text(g, "\u0622\u062E\u0631 \u0646\u0633\u062E\u0629  " + Newer.Version, 15, Look.R(-Side + 12, 756, Side - 24, 24), Look.Muted, Look.Mid, true);
+    Look.Text(g, "GAME MENU", 26, Look.R(-Side + 12, 18, Side - 24, 46), Look.White, Look.Mid, false); Look.Text(g, "Discord: 8go6", 17, Look.R(-Side + 12, 66, Side - 24, 28), Skin.Accent, Look.Mid, false); if (latest) Look.Text(g, "\u0622\u062E\u0631 \u0646\u0633\u062E\u0629  " + Newer.Version, 15, Look.R(-Side + 12, 746, Side - 24, 28), Look.Muted, Look.Mid, true);
   }
   void DrawSide(Graphics g, Btn b) {
     int i = int.Parse(b.Name.Substring(5)) - 1; bool on = SideOn(i); Rectangle r = b.R; if (on) Look.Fill(g, r, 12, Skin.Accent); Color c = on ? Look.Ink : Look.White;
@@ -2579,16 +2594,17 @@ public partial class MenuForm {
   }
   static string Fold(string s) { return s.ToLowerInvariant().Replace('\u0623', '\u0627').Replace('\u0625', '\u0627').Replace('\u0622', '\u0627').Replace('\u0629', '\u0647').Replace('\u0649', '\u064A').Replace("\u0640", ""); }
   List<KeyValuePair<string[], Action>> Hits() {   // name, what it is
-    List<KeyValuePair<string[], Action>> l = new List<KeyValuePair<string[], Action>>(); string f = Fold(find.Trim()); if (f == "") return l; Action<string, string, string, Action> add = delegate(string name, string what, string more, Action go) { if (l.Count < 8 && Fold(name + " " + more).Contains(f)) l.Add(new KeyValuePair<string[], Action>(new string[] { name, what }, go)); };
+    List<KeyValuePair<string[], Action>> l = new List<KeyValuePair<string[], Action>>(); string f = Fold(find.Trim()); if (f == "") return l; Action<string, string, string, Action> add = delegate(string name, string what, string more, Action go) { if (l.Count < 8 && (Fold(name + " " + more).Contains(f) || Lang.En && Lang.T(name).ToLowerInvariant().Contains(f))) l.Add(new KeyValuePair<string[], Action>(new string[] { name, what }, go)); };
     foreach (Tw t in One.All) { Tw x = t; add(t.Name, "\u062A\u0648\u064A\u0643", t.Does, delegate { group = x.Kind + 1; OpenTool(TOne); }); } for (int i = 0; i < 10; i++) { int n = i; add(ToolNames[i], "\u0623\u062F\u0627\u0629", ToolDoes[i], delegate { OpenTool(n); }); }
+    foreach (Feat c in Centre.All) { Feat x = c; add(c.Name, c.Cat == 7 ? "\u0627\u0644\u0645\u062E\u062A\u0628\u0631" : "\u0627\u0644\u0645\u0631\u0643\u0632", c.Does + " " + c.Id, delegate { OpenFeat(x); }); }
     foreach (Game g in games) { Game x = g; add(g.Name, "\u0644\u0639\u0628\u0629", "", delegate { ShowSheet(x); }); } foreach (Mod m in Mods.All) { Mod x = m; add(m.Name, "\u0645\u0648\u062F", m.Does + " " + m.For, delegate { onlyFor = 0; OpenTool(TMods); }); }
     for (int i = 0; i < SideNames.Length; i++) { int n = i; add(SideNames[i], "\u0635\u0641\u062D\u0629", "", delegate { foreach (Btn b in top) if (b.Name == "Side " + (n + 1)) b.Do(); }); } for (int i = 0; i < 7; i++) add(KindNames[i], "\u062A\u0648\u064A\u0643 \u062C\u0647\u0627\u0632", KindDoes[i], delegate { Quit(); page = PTweak; Speak(); }); return l;
   }
 
   // ---------------------------------------------------------------- the buttons of the new pages
-  static readonly string[] Groups = { "\u0627\u0644\u0643\u0644", "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u0645\u0627\u0648\u0633 \u0648\u0643\u064A\u0628\u0648\u0631\u062F", "\u062E\u0635\u0648\u0635\u064A\u0629" }, Shops = { "\u0627\u0644\u0643\u0644", "Windows", "\u0627\u0644\u0645\u0646\u064A\u0648", "Roblox", "Rocket League", "Fortnite" };
+  static readonly string[] Groups = { "\u0627\u0644\u0643\u0644", "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u0645\u0627\u0648\u0633 \u0648\u0643\u064A\u0628\u0648\u0631\u062F", "\u062E\u0635\u0648\u0635\u064A\u0629", "\u0634\u0643\u0644 \u0648\u064A\u0646\u062F\u0648\u0632", "\u062A\u062C\u0631\u064A\u0628\u064A" }, Shops = { "\u0627\u0644\u0643\u0644", "Windows", "\u0627\u0644\u0645\u0646\u064A\u0648", "Roblox", "Rocket League", "Fortnite", "\u0627\u0644\u0645\u0641\u0636\u0644\u0629" };
   List<Tw> OfGroup() { return new List<Tw>(Array.FindAll(One.All, delegate(Tw t) { return group == 0 || t.Kind == group - 1; })); }
-  List<Mod> Shop() { return new List<Mod>(Array.FindAll(Mods.All, delegate(Mod m) { return onlyFor == 0 || m.For == Shops[onlyFor]; })); }
+  List<Mod> Shop() { List<string> loved = Mods.Loved(); return new List<Mod>(Array.FindAll(Mods.All, delegate(Mod m) { return onlyFor == 0 || (onlyFor == 6 ? loved.Contains(m.Id) : m.For == Shops[onlyFor]); })); }
   static Rectangle Card(int i) { return Look.R(1056 - 510 - i % 2 * 522, 232 + i / 2 * 118, 510, 108); }
   static Rectangle ModCard(int i) { return Look.R(1056 - 336 - i % 3 * 348, 232 + i / 3 * 236, 336, 226); }
   Btn In(Rectangle c, string text, Color fill, Color ink, int px, int x, int y, int w, int h, string name, Action act) { Btn b = Make(sub, text, fill, ink, px, 0, 0, 1, 1, act); b.R = new Rectangle(c.X + Look.S(x), c.Y + Look.S(y), Look.S(w), Look.S(h)); b.Name = name; return b; }
@@ -2607,7 +2623,7 @@ public partial class MenuForm {
     }
     if (tool == TProf) {
       Tabs(One.ProfileNames, prof, delegate(int i) { prof = i; }); if (prof == 4 && custom == null) custom = One.Of(4);
-      if (prof == 4) for (int i = 0; i < One.All.Length; i++) { Tw t = One.All[i]; int x = i; bool on = custom.Contains(t.Id); Btn b = Chip(t.Name, 18, 1056 - 250 - i % 4 * 260, 236 + i / 4 * 84, 250, 74, on, delegate { if (!custom.Remove(t.Id)) custom.Add(t.Id); One.Keep(custom); Lay(); dirty = true; }); b.Name = "Pick " + t.Id; if (on) b.Fill = Look.Mint; }
+      if (prof == 4) for (int i = 0; i < One.All.Length; i++) { Tw t = One.All[i]; int x = i; bool on = custom.Contains(t.Id); Btn b = Chip(t.Name, 16, 1056 - 200 - i % 5 * 208, 234 + i / 5 * 60, 200, 52, on, delegate { if (!custom.Remove(t.Id)) custom.Add(t.Id); One.Keep(custom); Lay(); dirty = true; }); b.Name = "Pick " + t.Id; if (on) b.Fill = Look.Mint; }
       Btn go = Make(sub, prof == 3 ? "\u0631\u062C\u0651\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A" : "\u0637\u0628\u0651\u0642 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", prof == 3 ? Look.Amber : Skin.Accent, Look.Ink, 28, 300, 604, 480, 84, delegate { UseProfile(); }); go.Name = "Apply profile";
     }
     if (tool == TAuto) {
@@ -2617,7 +2633,7 @@ public partial class MenuForm {
     }
     if (tool == TMods) {
       Tabs(Shops, onlyFor, delegate(int i) { onlyFor = i; }); List<Mod> l = Shop(); Pager(l.Count, 6);
-      for (int i = 0; i < 6 && sheetNo * 6 + i < l.Count; i++) { Mod m = l[sheetNo * 6 + i]; bool on = m.Url == null && Mods.On(m); string no = Fits(m); Btn b = In(ModCard(i), m.Url != null ? "\u0627\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629" : on ? "\u0634\u064A\u0644\u0647" : "\u0631\u0643\u0651\u0628\u0647", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 21, 12, 172, 150, 44, "Mod " + m.Id, delegate { if (m.Url != null) { if (!Open(m.Url)) hint = "\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A"; } else { bool ok = on ? Mods.Remove(m) : Mods.Install(m); dot = GameAim.Dot.Read(); hint = !ok ? "\u0645\u0627 \u0636\u0628\u0637" : on ? "\u0627\u0646\u0634\u0627\u0644\u060C \u0648\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644" : "\u062A\u0631\u0643\u0651\u0628: " + m.Name; } Lay(); dirty = true; }); if (no != "") b.On = false; }
+      for (int i = 0; i < 6 && sheetNo * 6 + i < l.Count; i++) { Mod m = l[sheetNo * 6 + i]; bool on = m.Url == null && Mods.On(m); string no = Fits(m); Btn pic = In(ModCard(i), "", Look.Grey, Look.White, 20, 8, 8, 320, 94, "About " + m.Id, delegate { open = m; hint = ""; OpenTool(TMod); }); pic.Art = delegate { }; Btn b = In(ModCard(i), m.Url != null ? "\u0627\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629" : on ? "\u0634\u064A\u0644\u0647" : "\u0631\u0643\u0651\u0628\u0647", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 21, 12, 172, 150, 44, "Mod " + m.Id, delegate { if (m.Url != null) { if (!Open(m.Url)) hint = "\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A"; } else { bool ok = on ? Mods.Remove(m) : Mods.Install(m); dot = GameAim.Dot.Read(); hint = !ok ? "\u0645\u0627 \u0636\u0628\u0637" : on ? "\u0627\u0646\u0634\u0627\u0644\u060C \u0648\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644" : "\u062A\u0631\u0643\u0651\u0628: " + m.Name; } Lay(); dirty = true; }); if (no != "") b.On = false; }
     }
     if (tool == TBack) {
       Btn b = Make(sub, "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u0644\u062D\u064A\u0646", Skin.Accent, Look.Ink, 24, 548, 172, 508, 66, delegate { hint = Vault.Take(games) ? "\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643" : "\u0645\u0627 \u0636\u0628\u0637\u062A \u0627\u0644\u0646\u0633\u062E\u0629"; Lay(); dirty = true; }); b.Name = "Take copy"; b = Make(sub, "\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0648\u064A\u0646\u062F\u0648\u0632", Look.Grey, Look.White, 24, 24, 172, 508, 66, delegate { Point(); }); b.Name = "Restore point";
@@ -2632,6 +2648,7 @@ public partial class MenuForm {
       List<int> r = Win.Rates(); int n = Math.Max(1, Math.Min(7, r.Count)), w = (1000 - (n - 1) * 10) / n; for (int i = 0; i < r.Count && i < 7; i++) { int hz = r[i]; Chip(hz + " Hz", 24, 1036 - w - i * (w + 10), 240, w, 72, rate == hz, delegate { if (hz == rate) return; faster = hz; TryRate(delegate { Hide(true); OpenTool(TScreen); }); }).Name = "Rate " + hz; }
       string[] s = { "\u0627\u0644\u062F\u0642\u0629 \u0648\u0627\u0644\u062D\u062C\u0645", "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0627\u0644\u0644\u064A\u0644\u064A\u0629" }, u = { "display", "display-advancedgraphics", "nightlight" }; for (int i = 0; i < 3; i++) { string to = "ms-settings:" + u[i]; Make(sub, s[i], Look.Grey, Look.White, 25, 1036 - 326 - i * 337, 420, 326, 90, delegate { Open(to); }).Name = "Page " + u[i]; }
     }
+    LayCentre();
     if (tool == TFind) { List<KeyValuePair<string[], Action>> h = Hits(); for (int i = 0; i < h.Count; i++) { Action go = h[i].Value; Make(sub, "\u0627\u0641\u062A\u062D", Skin.Accent, Look.Ink, 22, 38, 172 + i * 66 + 7, 130, 46, delegate { find = ""; go(); }).Name = "Hit " + (i + 1); } if (find != "") Make(sub, "\u0627\u0645\u0633\u062D", Look.Grey, Look.White, 21, 24, 104, 130, 52, delegate { find = ""; Lay(); dirty = true; }).Name = "Clear search"; }
   }
   void UseProfile() {
@@ -2676,6 +2693,7 @@ public partial class MenuForm {
   static void Card(Graphics g, Rectangle r, bool on) { Look.Fill(g, r, 16, Color.FromArgb(215, 22, 24, 34)); Look.Line(g, r, 16, on ? Color.FromArgb(200, Look.Mint) : Color.FromArgb(60, 255, 255, 255), Math.Max(1f, (on ? 2f : 1f) * Look.K)); }
   static Color Tone(string c) { return c == "g" ? Look.Mint : c == "a" ? Look.Amber : Look.Coral; }
   void DrawMore(Graphics g, ref string say) {
+    DrawCentre(g, ref say);
     if (tool == TDash) {
       int[] n = { meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram }; string[] w = { "CPU", "GPU", "RAM" };
       for (int i = 0; i < 3; i++) { Rectangle r = Look.R(1056 - 336 - i * 348, 168, 336, 138); Card(g, r, false); Color c = n[i] >= 90 ? Look.Coral : n[i] >= 70 ? Look.Amber : Skin.Accent; Look.Text(g, w[i], 24, Of(r, 180, 12, 136, 40), Look.White, Look.End, false); Look.Text(g, n[i] < 0 ? "--" : n[i] + "%", 40, Of(r, 20, 8, 150, 52), c, Look.Start, false); Look.Text(g, facts.Length > i ? facts[i][1] : "", 17, Of(r, 20, 60, 296, 30), Look.Muted, Look.Mid, false); Rectangle b = Of(r, 20, 100, 296, 18); Look.Fill(g, b, 9, Look.Grey); if (n[i] > 3) Look.Fill(g, new Rectangle(b.X, b.Y, b.Width * n[i] / 100, b.Height), 9, c); }
@@ -2696,7 +2714,7 @@ public partial class MenuForm {
     if (tool == TMods) {
       List<Mod> l = Shop(); for (int i = 0; i < 6 && sheetNo * 6 + i < l.Count; i++) { Mod m = l[sheetNo * 6 + i]; Rectangle r = ModCard(i), p = Of(r, 8, 8, 320, 94); bool on = m.Url == null && Mods.On(m); string no = Fits(m); Card(g, r, on); Bitmap b; string id = m.Id + p.Width; if (!shots.TryGetValue(id, out b)) { b = new Bitmap(p.Width, p.Height, PixelFormat.Format32bppPArgb); using (Graphics q = Graphics.FromImage(b)) { q.SmoothingMode = SmoothingMode.AntiAlias; Mods.Picture(q, m, new Rectangle(0, 0, p.Width, p.Height)); } shots[id] = b; } g.DrawImage(b, p.X, p.Y, p.Width, p.Height);
         Look.Text(g, m.Name, 22, Of(r, 12, 104, 312, 36), Look.White, Look.End, true); Look.Text(g, no != "" ? no : m.Does, 16, Of(r, 12, 138, 312, 28), no != "" ? Look.Amber : Look.Muted, Look.End, true); if (on) Done(g, Of(r, 236, 182, 88, 25), "\u0645\u0631\u0643\u0651\u0628"); else if (no == "") Look.Text(g, m.Url != null ? "\u0631\u0633\u0645\u064A" : "\u0645\u062A\u0648\u0627\u0641\u0642", 15, Of(r, 240, 176, 84, 20), Look.Mint, Look.End, true); if (m.Url == null) Look.Text(g, "v" + m.Ver, 15, Of(r, 172, on ? 184 : 196, on ? 60 : 152, 20), Look.Muted, Look.End, false); }
-      if (say == "") say = "\u0627\u0644\u0645\u0648\u062F\u0627\u062A \u0645\u0646 \u0635\u0646\u0639 \u0627\u0644\u0645\u0646\u064A\u0648. \u0648\u0644\u0644\u0623\u0644\u0639\u0627\u0628 \u0635\u0641\u062D\u0627\u062A\u0647\u0627 \u0627\u0644\u0631\u0633\u0645\u064A\u0629\u060C \u0639\u0634\u0627\u0646 \u0645\u0627 \u062A\u062A\u0628\u0646\u062F";
+      if (say == "") say = "\u0627\u0636\u063A\u0637 \u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0648\u062F \u0648\u062A\u0634\u0648\u0641 \u0643\u0644 \u062A\u0641\u0627\u0635\u064A\u0644\u0647";
     }
     if (tool == TBack) {
       Look.Text(g, "\u0646\u0633\u062E\u0643 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629", 23, Look.R(548, 252, 508, 40), Look.White, Look.End, true); Look.Text(g, "\u0633\u062C\u0644 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A", 23, Look.R(24, 252, 508, 40), Look.White, Look.End, true); string[] l = Vault.List(); for (int i = 0; i < 5 && i < l.Length; i++) { Rectangle r = Look.R(548, 302 + i * 76, 508, 66); Card(g, r, false); Look.Text(g, Vault.Say(l[i]), 23, Of(r, 150, 0, 340, 66), Look.White, Look.End, false); } if (l.Length == 0) { Card(g, Look.R(548, 302, 508, 120), false); Look.Text(g, "\u0645\u0627 \u0639\u0646\u062F\u0643 \u0646\u0633\u062E \u0644\u0644\u062D\u064A\u0646", 24, Look.R(560, 302, 484, 120), Look.Muted, Look.Mid, true); }
@@ -2712,11 +2730,1186 @@ public partial class MenuForm {
   static void DrawLog(Graphics g, Rectangle r, int y, int n) { string[] l = Diary.Read(); for (int i = 0; i < n && i < l.Length; i++) { string[] p = l[i].Split('|'); if (p.Length < 2) continue; Look.Text(g, p[1], 19, Of(r, 126, y + i * 41, 366, 38), Look.White, Look.End, true); Look.Text(g, p[0], 16, Of(r, 14, y + i * 41, 106, 38), Look.Muted, Look.Start, false); } if (l.Length == 0) Look.Text(g, "\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", 22, Of(r, 14, y + 50, 480, 60), Look.Muted, Look.Mid, true); }
 }
 
+// ------------------------------------------------------------------ the other language: every word on the screen passes through here
+static partial class Lang {
+  static readonly string Note = Path.Combine(Badge.Dir, "lang.txt"); static Dictionary<string, string> whole; static List<KeyValuePair<string, string>> parts;
+  public static bool En = Read(); static bool Read() { try { return File.ReadAllText(Note).Trim() == "en"; } catch { return false; } }
+  public static void Set(bool en) { En = en; try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Note, en ? "en" : "ar"); } catch { } }
+  public static bool Arabic(string s) { foreach (char c in s) if (c >= 0x600 && c <= 0x6FF) return true; return false; }
+  static bool Letter(char c) { return c >= 0x621 && c <= 0x652; }   // a phrase is only changed where it stands as whole words
+  public static string T(string s) {
+    if (!En || s == null || !Arabic(s)) return s;
+    if (whole == null) { whole = new Dictionary<string, string>(); parts = new List<KeyValuePair<string, string>>(); for (int i = 0; i + 1 < Words.Length; i += 2) if (!whole.ContainsKey(Words[i])) { whole[Words[i]] = Words[i + 1]; if (Words[i].Trim().Length > 3 || Words[i] != Words[i].Trim() && Words[i].Trim().Length > 0) parts.Add(new KeyValuePair<string, string>(Words[i], Words[i + 1])); } parts.Sort(delegate(KeyValuePair<string, string> a, KeyValuePair<string, string> b) { return b.Key.Length - a.Key.Length; }); }
+    string r; if (whole.TryGetValue(s, out r)) return r; r = s; foreach (KeyValuePair<string, string> p in parts) { for (int i = r.IndexOf(p.Key, StringComparison.Ordinal); i >= 0; i = i < r.Length ? r.IndexOf(p.Key, i, StringComparison.Ordinal) : -1) { int e = i + p.Key.Length; if (i > 0 && Letter(p.Key[0]) && Letter(r[i - 1]) || e < r.Length && Letter(p.Key[p.Key.Length - 1]) && Letter(r[e])) { i++; continue; } r = r.Substring(0, i) + p.Value + r.Substring(e); i += p.Value.Length; } if (!Arabic(r)) break; } r = r.Replace("\u060C", ", "); while (r.Contains("  ,")) r = r.Replace("  ,", " ,"); return r.Replace(" , ", ", ").Trim();
+  }
+}
+
+// ------------------------------------------------------------------ the centre: pages that read the PC and only show it. Nothing here changes Windows by itself
+class Feat { public int Cat; public string Id, Name, Does, Go, Ps; public Func<List<string[]>> Get; }   // a line = title, value, tone (g a r w), what its button does
+static partial class Centre {
+  public static readonly string[] Cats = { "\u0627\u0644\u0635\u062D\u0629", "\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0642\u0637\u0639", "\u0627\u0644\u062D\u0645\u0627\u064A\u0629", "\u0627\u0644\u0646\u062A", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0627\u0644\u0645\u0637\u0648\u0631" };
+  static List<string[]> L(params string[] flat) { List<string[]> l = new List<string[]>(); for (int i = 0; i + 3 < flat.Length; i += 4) l.Add(new string[] { flat[i], flat[i + 1], flat[i + 2], flat[i + 3] }); return l; }
+  static Feat F(int cat, string id, string name, string does, string go, Func<List<string[]>> get) { return new Feat { Cat = cat, Id = id, Name = name, Does = does, Go = go, Get = get }; }
+  static List<Feat> all;
+  public static List<Feat> All { get { if (all == null) { all = new List<Feat>(Reads); all.AddRange(Own()); } return all; } }
+  public static Feat Get(string id) { return All.Find(delegate(Feat f) { return f.Id == id; }); }
+  // The window already runs inside PowerShell, so the reading scripts run right here, with no extra program.
+  public static List<string> Shell(string script) {
+    List<string> l = new List<string>(); Type t = null; foreach (System.Reflection.Assembly a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "System.Management.Automation") t = a.GetType("System.Management.Automation.PowerShell"); if (t == null) throw new InvalidOperationException("no shell");
+    System.Reflection.MethodInfo run = Array.Find(t.GetMethods(), delegate(System.Reflection.MethodInfo m) { return m.Name == "Invoke" && !m.IsGenericMethod && m.GetParameters().Length == 0; });   // there is a second Invoke() with a type in it
+    object ps = t.GetMethod("Create", Type.EmptyTypes).Invoke(null, null); try { t.GetMethod("AddScript", new Type[] { typeof(string) }).Invoke(ps, new object[] { script }); foreach (object o in (System.Collections.IEnumerable)run.Invoke(ps, null)) if (o != null) l.Add(o.ToString()); } finally { ((IDisposable)ps).Dispose(); } return l;
+  }
+  public static List<string[]> Read(Feat f) {
+    if (f.Get != null) return f.Get(); List<string[]> l = new List<string[]>();
+    foreach (string s in Shell(Head + f.Ps)) { string[] p = s.Split('\t'); if (p.Length >= 3 && p[0].Trim() != "") l.Add(new string[] { p[0].Trim(), p[1].Trim(), p[2] == "" ? "w" : p[2], p.Length > 3 ? p[3] : "" }); }
+    if (l.Count == 0) l.Add(new string[] { f.Cat == 0 || f.Id == "aud" || f.Id == "cert" ? "\u0643\u0644 \u0634\u064A \u062A\u0645\u0627\u0645\u060C \u0645\u0627 \u0644\u0642\u064A\u062A \u0645\u0634\u0627\u0643\u0644" : "\u0645\u0627 \u0641\u064A\u0647 \u0634\u064A \u0647\u0646\u0627", "", f.Cat == 0 ? "g" : "w", "" }); return l;
+  }
+  static string Env(Environment.SpecialFolder f) { return Environment.GetFolderPath(f); }
+  public static string Size(long b) { return b >= 1L << 30 ? (b / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB" : (b >> 20) + " MB"; }
+  public static long Weigh(DirectoryInfo d, Stopwatch s, int ms) { long n = 0; if (s.ElapsedMilliseconds > ms) return 0; try { foreach (FileInfo f in d.GetFiles()) n += f.Length; foreach (DirectoryInfo x in d.GetDirectories()) if ((x.Attributes & FileAttributes.ReparsePoint) == 0) n += Weigh(x, s, ms); } catch { } return n; }
+  static List<string[]> Big(string[] places) {
+    List<KeyValuePair<long, string>> l = new List<KeyValuePair<long, string>>(); Stopwatch s = Stopwatch.StartNew(); foreach (string p in places) try { foreach (DirectoryInfo d in new DirectoryInfo(p).GetDirectories()) if ((d.Attributes & FileAttributes.ReparsePoint) == 0) { long n = Weigh(d, s, 25000); if (n > 50L << 20) l.Add(new KeyValuePair<long, string>(n, d.FullName)); } } catch { }
+    l.Sort(delegate(KeyValuePair<long, string> a, KeyValuePair<long, string> b) { return b.Key.CompareTo(a.Key); }); List<string[]> r = new List<string[]>(); foreach (KeyValuePair<long, string> k in l) if (r.Count < 27) r.Add(new string[] { Path.GetFileName(k.Value), Size(k.Key), k.Key > 20L << 30 ? "a" : "w", "open:" + k.Value }); if (s.ElapsedMilliseconds > 25000) r.Insert(0, new string[] { "\u0648\u0642\u0641\u062A \u0628\u0639\u062F 25 \u062B\u0627\u0646\u064A\u0629\u060C \u0648\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u0646\u0627\u0642\u0635\u0629", "", "a", "" }); return r;
+  }
+  public static byte[] Ask(string name, ushort id) { List<byte> b = new List<byte>(new byte[] { (byte)(id >> 8), (byte)id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0 }); foreach (string p in name.Split('.')) { b.Add((byte)p.Length); b.AddRange(Encoding.ASCII.GetBytes(p)); } b.AddRange(new byte[] { 0, 0, 1, 0, 1 }); return b.ToArray(); }
+  static List<string[]> DnsRace() {
+    string[] who = { "Cloudflare", "1.1.1.1", "Google", "8.8.8.8", "Quad9", "9.9.9.9", "OpenDNS", "208.67.222.222" }, sites = { "www.roblox.com", "www.epicgames.com", "store.steampowered.com", "discord.com", "www.youtube.com" }; List<KeyValuePair<double, string[]>> l = new List<KeyValuePair<double, string[]>>();
+    for (int i = 0; i < who.Length; i += 2) { double sum = 0; int n = 0; for (int k = 0; k < sites.Length; k++) try { using (System.Net.Sockets.UdpClient u = new System.Net.Sockets.UdpClient()) { u.Client.ReceiveTimeout = 1200; u.Connect(who[i + 1], 53); byte[] q = Ask(sites[k], (ushort)(700 + k)); Stopwatch s = Stopwatch.StartNew(); u.Send(q, q.Length); System.Net.IPEndPoint e = null; u.Receive(ref e); sum += s.Elapsed.TotalMilliseconds; n++; } } catch { } double ms = n == 0 ? 9999 : sum / n; l.Add(new KeyValuePair<double, string[]>(ms, new string[] { who[i] + "   " + who[i + 1], n == 0 ? "\u0645\u0627 \u0631\u062F" : ms.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms", n == 0 ? "r" : "w", "" })); }
+    l.Sort(delegate(KeyValuePair<double, string[]> a, KeyValuePair<double, string[]> b) { return a.Key.CompareTo(b.Key); }); List<string[]> r = new List<string[]>(); foreach (KeyValuePair<double, string[]> k in l) r.Add(k.Value); if (l[0].Key < 9999) r[0][2] = "g"; r.Add(new string[] { "DNS \u064A\u0633\u0631\u0651\u0639 \u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0627\u062A\u060C \u0648\u0645\u0627 \u064A\u063A\u064A\u0651\u0631 \u0628\u0646\u0642 \u0627\u0644\u0644\u0639\u0628\u0629", "", "w", "" }); return r;
+  }
+  static List<string[]> Steady() {
+    int lost = 0, n = 0, max = 0, min = 9999, last = -1; double shake = 0, sum = 0; for (int i = 0; i < 40; i++) { try { using (Ping p = new Ping()) { PingReply r = p.Send("1.1.1.1", 900); if (r != null && r.Status == IPStatus.Success) { int v = (int)r.RoundtripTime; n++; sum += v; max = Math.Max(max, v); min = Math.Min(min, v); if (last >= 0) shake += Math.Abs(v - last); last = v; } else lost++; } } catch { lost++; } Thread.Sleep(200); }
+    if (n == 0) return L("\u0627\u0644\u0646\u062A \u0645\u0642\u0637\u0648\u0639", "", "r", ""); double j = shake / Math.Max(1, n - 1); return L("\u0627\u0644\u0645\u062A\u0648\u0633\u0637", (int)(sum / n) + " ms", sum / n > 80 ? "a" : "g", "", "\u0627\u0644\u0623\u0642\u0644 \u0648\u0627\u0644\u0623\u0639\u0644\u0649", min + " - " + max + " ms", max - min > 60 ? "a" : "g", "", "\u0627\u0644\u0627\u0647\u062A\u0632\u0627\u0632 Jitter", j.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms", j > 15 ? "r" : j > 5 ? "a" : "g", "", "\u0627\u0644\u0636\u0627\u064A\u0639", lost * 100 / 40 + "%", lost > 1 ? "r" : lost == 1 ? "a" : "g", "", lost > 1 || j > 15 ? "\u0646\u062A\u0643 \u064A\u0642\u0637\u0651\u0639. \u062C\u0631\u0651\u0628 \u0633\u0644\u0643" : "\u0646\u062A\u0643 \u062B\u0627\u0628\u062A", "", lost > 1 || j > 15 ? "r" : "g", "");
+  }
+  static List<string[]> Sites() {
+    try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { } string[] s = { "Roblox", "https://www.roblox.com", "Epic Games", "https://www.epicgames.com/help", "Steam", "https://store.steampowered.com", "Discord", "https://discord.com", "GitHub", "https://github.com" }; List<string[]> l = new List<string[]>();
+    for (int i = 0; i < s.Length; i += 2) { Stopwatch w = Stopwatch.StartNew(); bool ok = false; try { System.Net.HttpWebRequest q = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(s[i + 1]); q.Timeout = 6000; q.UserAgent = "GAME-MENU"; using (System.Net.WebResponse r = q.GetResponse()) ok = true; } catch (System.Net.WebException e) { ok = e.Response != null; if (e.Response != null) e.Response.Close(); } catch { } l.Add(new string[] { s[i], ok ? "\u064A\u0631\u062F   " + w.ElapsedMilliseconds + " ms" : "\u0645\u0627 \u064A\u0631\u062F", ok ? "g" : "r", "" }); } return l;
+  }
+  static List<string[]> Steam(bool updates) {
+    List<string[]> l = new List<string[]>(); string root = One.Value("Software\\Valve\\Steam", "SteamPath"); if (root != "-") try {
+      List<string> dirs = new List<string>(); dirs.Add(root.Replace('/', '\\')); string v = Path.Combine(dirs[0], "steamapps\\libraryfolders.vdf"); if (File.Exists(v)) foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(v), "\"path\"\\s+\"([^\"]+)\"")) { string d = m.Groups[1].Value.Replace("\\\\", "\\"); if (!dirs.Exists(delegate(string x) { return string.Equals(x, d, StringComparison.OrdinalIgnoreCase); })) dirs.Add(d); }
+      foreach (string d in dirs) if (Directory.Exists(d + "\\steamapps")) foreach (string f in Directory.GetFiles(d + "\\steamapps", "appmanifest_*.acf")) { string t = File.ReadAllText(f), name = Shelf.Field(t, "name"); long n, st; long.TryParse(Shelf.Field(t, "SizeOnDisk"), out n); long.TryParse(Shelf.Field(t, "StateFlags"), out st); if (name == null || name.StartsWith("Steamworks")) continue; bool wait = st != 4; if (updates) l.Add(new string[] { name, wait ? "\u0644\u0647\u0627 \u062A\u062D\u062F\u064A\u062B \u0623\u0648 \u062A\u0646\u0632\u064A\u0644 \u0646\u0627\u0642\u0635" : "\u0645\u062D\u062F\u0651\u062B\u0629", wait ? "a" : "g", wait ? "url:steam://open/downloads" : "" }); else l.Add(new string[] { name, Size(n), n > 60L << 30 ? "a" : "w", "" }); }
+    } catch { }
+    if (!updates) try { string p = Path.Combine(Env(Environment.SpecialFolder.CommonApplicationData), "Epic\\EpicGamesLauncher\\Data\\Manifests"); if (Directory.Exists(p)) foreach (string f in Directory.GetFiles(p, "*.item")) { string t = File.ReadAllText(f), name = Win.Part(t, "DisplayName"); System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "\"InstallSize\"\\s*:\\s*(\\d+)"); long n = 0; if (m.Success) long.TryParse(m.Groups[1].Value, out n); if (name != null) l.Add(new string[] { name, Size(n), n > 60L << 30 ? "a" : "w", "" }); } } catch { }
+    return l.Count == 0 ? L("\u0645\u0627 \u0644\u0642\u064A\u062A \u0623\u0644\u0639\u0627\u0628", "", "w", "") : l;
+  }
+  public static readonly string Played = Path.Combine(Badge.Dir, "sessions.txt");
+  static List<string[]> Sessions() { List<string[]> l = new List<string[]>(); int all = 0; try { foreach (string s in File.ReadAllLines(Played)) { string[] p = s.Split('|'); long t; int m; if (p.Length == 3 && long.TryParse(p[0], out t) && int.TryParse(p[2], out m)) { all += m; if (l.Count < 60) l.Add(new string[] { p[1], (m < 60 ? m + " \u062F\u0642\u064A\u0642\u0629" : m / 60 + " \u0633\u0627\u0639\u0629 \u0648 " + m % 60 + " \u062F\u0642\u064A\u0642\u0629") + "   " + new DateTime(t).ToString("dd/MM HH:mm", System.Globalization.CultureInfo.InvariantCulture), "w", "" }); } } } catch { } if (l.Count == 0) return L("\u0627\u0644\u0639\u0628 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u064A\u062D\u0633\u0628 \u0644\u0643 \u0627\u0644\u0648\u0642\u062A", "", "w", ""); l.Insert(0, new string[] { "\u0643\u0644 \u0627\u0644\u0644\u0639\u0628", all / 60 + " \u0633\u0627\u0639\u0629 \u0648 " + all % 60 + " \u062F\u0642\u064A\u0642\u0629", "g", "" }); return l; }
+  static List<string[]> Folders(bool saves) {
+    List<string[]> l = new List<string[]>(); string docs = Env(Environment.SpecialFolder.MyDocuments), user = Env(Environment.SpecialFolder.UserProfile);
+    if (saves) { foreach (string p in new string[] { Path.Combine(docs, "My Games"), Path.Combine(user, "Saved Games") }) try { foreach (string d in Directory.GetDirectories(p)) l.Add(new string[] { Path.GetFileName(d), "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627", "w", "save:" + d }); } catch { } l.Add(new string[] { "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629", "\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u062C\u0644\u062F", "g", "open:" + Path.Combine(Badge.Dir, "saves") }); return l; }
+    string pics = Env(Environment.SpecialFolder.MyPictures), vids = Env(Environment.SpecialFolder.MyVideos), steam = One.Value("Software\\Valve\\Steam", "SteamPath"); string[] s = { "\u0635\u0648\u0631 \u0627\u0644\u0634\u0627\u0634\u0629", Path.Combine(pics, "Screenshots"), "\u0635\u0648\u0631 \u0631\u0648\u0628\u0644\u0648\u0643\u0633", Path.Combine(pics, "Roblox"), "\u0645\u0642\u0627\u0637\u0639 Xbox", Path.Combine(vids, "Captures"), "\u0645\u0642\u0627\u0637\u0639 NVIDIA", vids, "\u0635\u0648\u0631 Steam", steam == "-" ? "" : steam.Replace('/', '\\') + "\\userdata" };
+    for (int i = 0; i < s.Length; i += 2) if (s[i + 1] != "" && Directory.Exists(s[i + 1])) { int n = 0; try { n = Directory.GetFiles(s[i + 1]).Length; } catch { } l.Add(new string[] { s[i], n > 0 ? n + " \u0645\u0644\u0641" : "", "w", "open:" + s[i + 1] }); } return l;
+  }
+  static List<string[]> Shaders() { string a = Env(Environment.SpecialFolder.LocalApplicationData); string[] s = { "NVIDIA DirectX", a + "\\NVIDIA\\DXCache", "NVIDIA OpenGL", a + "\\NVIDIA\\GLCache", "DirectX", a + "\\D3DSCache", "AMD", a + "\\AMD\\DxCache" }; List<string[]> l = new List<string[]>(); for (int i = 0; i < s.Length; i += 2) if (Directory.Exists(s[i + 1])) l.Add(new string[] { s[i], Size(Weigh(new DirectoryInfo(s[i + 1]), Stopwatch.StartNew(), 8000)), "w", "" }); l.Add(new string[] { "\u062E\u0644\u0651\u0647\u0627\u060C \u062A\u062E\u0644\u064A \u0627\u0644\u0644\u0639\u0628\u0629 \u062A\u0641\u062A\u062D \u0623\u0633\u0631\u0639 \u0648\u0645\u0627 \u062A\u0642\u0637\u0651\u0639", "", "g", "" }); return l; }
+  static List<string[]> Doors(params string[] s) { List<string[]> l = new List<string[]>(); for (int i = 0; i < s.Length; i += 2) l.Add(new string[] { s[i], "", "w", (s[i + 1].Contains(":") ? "url:" : "exe:") + s[i + 1] }); return l; }
+  public static int Build() { int b; int.TryParse(MenuForm.Reg("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuildNumber"), out b); return b; }
+  static List<string[]> Matrix() { List<string[]> l = new List<string[]>(); bool eleven = Build() >= 22000; foreach (Tw t in One.All) { bool ten = t.Id == "back" || t.Id == "small"; bool fits = !(eleven && ten); l.Add(new string[] { t.Name, (ten ? "Windows 10" : "Windows 10 + 11") + (fits ? "   \u0645\u062A\u0648\u0627\u0641\u0642" : "   \u0645\u0648 \u0644\u062C\u0647\u0627\u0632\u0643") + "   \u064A\u0631\u062C\u0639", fits ? "g" : "a", "" }); } l.Insert(0, new string[] { "\u062C\u0647\u0627\u0632\u0643", eleven ? "Windows 11" : "Windows 10", "g", "" }); return l; }
+  static List<string[]> Changes() { return L("\u0646\u0633\u062E\u0629 15", "\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "g", "", "\u0646\u0633\u062E\u0629 13", "\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "w", "", "\u0646\u0633\u062E\u0629 12", "18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "w", "", "\u0646\u0633\u062E\u0629 11", "\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "w", "", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "w", ""); }
+  static List<string[]> Log() { List<string[]> l = new List<string[]>(); foreach (string s in Diary.Read()) { string[] p = s.Split('|'); if (p.Length > 1) l.Add(new string[] { p[1], p[0], "w", "" }); } return l.Count == 0 ? L("\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", "", "w", "") : l; }
+  static List<string[]> Awards() {
+    string log = string.Join("\n", Diary.Read()); int n = Diary.Read().Length, played = 0; try { played = File.ReadAllLines(Played).Length; } catch { } bool key = Array.Exists(GameAim.Hud.ReadKeys(), delegate(int k) { return k != 0; });
+    object[] a = { "\u0623\u0648\u0644 \u062E\u0637\u0648\u0629", "\u0637\u0628\u0651\u0642 \u0623\u064A \u062A\u0648\u064A\u0643", log.Contains("\u062A\u0637\u0628\u0651\u0642"), "\u0635\u0627\u062D\u0628 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0637\u0628\u0651\u0642 \u0628\u0631\u0648\u0641\u0627\u064A\u0644 \u0643\u0627\u0645\u0644", log.Contains("\u0628\u0631\u0648\u0641\u0627\u064A\u0644"), "\u0627\u0644\u062D\u0630\u0631", "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643", Vault.List().Length > 0, "\u0627\u0644\u0645\u0648\u062F\u0631", "\u0631\u0643\u0651\u0628 \u0645\u0648\u062F", log.Contains("\u062A\u0631\u0643\u0651\u0628 \u0645\u0648\u062F"), "\u0644\u0627\u0639\u0628", "\u0627\u0644\u0639\u0628 \u0644\u0639\u0628\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", played > 0, "\u0645\u062F\u0645\u0646", "\u0627\u0644\u0639\u0628 10 \u0645\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", played >= 10, "\u0627\u0644\u0642\u0646\u0627\u0635", "\u062D\u0637 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", GameAim.Dot.Read()[3] == 1, "\u0627\u0644\u0645\u0631\u0627\u0642\u0628", "\u0634\u063A\u0651\u0644 \u0627\u0644\u0639\u062F\u0627\u062F", GameAim.Hud.Read()[0] == 1, "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u062D\u0637 \u0632\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", key, "\u0627\u0644\u0639\u0627\u0644\u0645", "\u0633\u0648\u0651 \u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621", log.Contains("\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621"), "\u0627\u0644\u0645\u0628\u0631\u0645\u062C", "\u0634\u063A\u0651\u0644 \u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", log.Contains("\u0633\u0644\u0633\u0644\u0629"), "\u0627\u0644\u062E\u0628\u064A\u0631", "\u0633\u0648\u0651 25 \u062A\u0639\u062F\u064A\u0644", n >= 25 };
+    List<string[]> l = new List<string[]>(); int done = 0; for (int i = 0; i < a.Length; i += 3) { bool ok = (bool)a[i + 2]; if (ok) done++; l.Add(new string[] { (string)a[i], ok ? "\u062A\u0645" : (string)a[i + 1], ok ? "g" : "w", "" }); } l.Insert(0, new string[] { "\u0645\u0633\u062A\u0648\u0627\u0643", done + " / " + a.Length / 3, "g", "" }); return l;
+  }
+  static readonly string Snap = Path.Combine(Badge.Dir, "before.txt");
+  public static string[] Measure() { return new string[] { Process.GetProcesses().Length.ToString(), ((Win.Memory().Total - Win.Memory().Free) >> 20).ToString(), Boots.All().FindAll(delegate(Boot b) { return b.On; }).Count.ToString(), (new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)).AvailableFreeSpace >> 20).ToString() }; }
+  public static void Take() { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(Snap, Measure()); }
+  static List<string[]> Compare() {
+    string[] n = { "\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0634\u063A\u0627\u0644\u0629", "\u0627\u0644\u0631\u0627\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 MB", "\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0642\u0631\u0635 \u0627\u0644\u0641\u0627\u0636\u064A MB" }, now = Measure(), was = null; try { was = File.ReadAllLines(Snap); } catch { } List<string[]> l = L(was == null ? "\u062E\u0630 \u0627\u0644\u0642\u064A\u0627\u0633 \u0642\u0628\u0644 \u0627\u0644\u062A\u0648\u064A\u0643" : "\u062E\u0630 \u0642\u064A\u0627\u0633 \u062C\u062F\u064A\u062F", "", "w", "snap");
+    for (int i = 0; i < 4; i++) { long a = 0, b = long.Parse(now[i]); bool have = was != null && was.Length == 4 && long.TryParse(was[i], out a); bool good = i == 3 ? b >= a : b <= a; l.Add(new string[] { n[i], have ? "\u0642\u0628\u0644 " + a + "   \u0627\u0644\u062D\u064A\u0646 " + b : b.ToString(), !have || a == b ? "w" : good ? "g" : "a", "" }); } l.Add(new string[] { "\u0639\u0634\u0627\u0646 \u064A\u0643\u0648\u0646 \u0639\u0627\u062F\u0644\u060C \u0642\u0633 \u0628\u0639\u062F \u0645\u0627 \u062A\u0639\u064A\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062C\u0647\u0627\u0632", "", "w", "" }); return l;
+  }
+  static readonly string Marks = Path.Combine(Badge.Dir, "bench.txt"); static volatile int spill;
+  public static double Cpu(int threads, int ms) { long sum = 0; Thread[] t = new Thread[threads]; Stopwatch s = Stopwatch.StartNew(); for (int i = 0; i < threads; i++) { t[i] = new Thread(delegate() { long n = 0; uint x = 2463534242; while (s.ElapsedMilliseconds < ms) { for (int k = 0; k < 20000; k++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; } n += 20000; } spill = (int)x; Interlocked.Add(ref sum, n); }); t[i].Start(); } foreach (Thread x in t) x.Join(); return sum / s.Elapsed.TotalSeconds / 1e6; }
+  static List<string[]> Bench() {
+    double one = Cpu(1, 1500), many = Cpu(Environment.ProcessorCount, 1500); byte[] a = new byte[64 << 20], b = new byte[64 << 20]; Buffer.BlockCopy(a, 0, b, 0, a.Length); Stopwatch s = Stopwatch.StartNew(); int n = 0; while (s.ElapsedMilliseconds < 1000) { Buffer.BlockCopy(a, 0, b, 0, a.Length); n++; } double ram = n * 64.0 / 1024 / s.Elapsed.TotalSeconds, disk = 0; string f = Path.Combine(Path.GetTempPath(), "gm_test.tmp");
+    try { new Random(1).NextBytes(a); s.Restart(); using (FileStream w = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.WriteThrough)) { w.Write(a, 0, a.Length); w.Write(a, 0, a.Length); w.Flush(true); } disk = 128 / s.Elapsed.TotalSeconds; } catch { } finally { try { File.Delete(f); } catch { } }
+    double[] now = { one, many, ram, disk }; string[] was = null; try { was = File.ReadAllText(Marks).Split(' '); } catch { } System.Globalization.CultureInfo c = System.Globalization.CultureInfo.InvariantCulture; try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Marks, string.Join(" ", Array.ConvertAll<double, string>(now, delegate(double d) { return d.ToString("0.0", c); }))); } catch { } Diary.Add("\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621");
+    string[] name = { "\u0627\u0644\u0645\u0639\u0627\u0644\u062C\u060C \u0646\u0648\u0627\u0629 \u0648\u062D\u062F\u0629", "\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0643\u0644\u0647", "\u0627\u0644\u0631\u0627\u0645", "\u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0635" }, unit = { "", "", " GB/s", " MB/s" }; List<string[]> l = new List<string[]>(); for (int i = 0; i < 4; i++) { double old = 0; bool have = was != null && was.Length == 4 && double.TryParse(was[i], System.Globalization.NumberStyles.Float, c, out old); l.Add(new string[] { name[i], now[i].ToString(i == 2 ? "0.0" : "0", c) + unit[i] + (have ? "   \u0622\u062E\u0631 \u0645\u0631\u0629 " + old.ToString(i == 2 ? "0.0" : "0", c) : ""), "g", "" }); } l.Add(new string[] { "\u0642\u0627\u0631\u0646 \u062C\u0647\u0627\u0632\u0643 \u0628\u0646\u0641\u0633\u0647 \u0642\u0628\u0644 \u0648\u0628\u0639\u062F. \u0645\u0648 \u0645\u062B\u0644 \u0623\u0631\u0642\u0627\u0645 \u0627\u0644\u0645\u0648\u0627\u0642\u0639", "", "w", "" }); return l;
+  }
+  // ---- several things with one press
+  public static readonly string[] StepIds = { "copy", "clean", "dns", "web", "mode", "hud", "nohud", "dot", "nodot" }, StepNames = { "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629", "\u0646\u0638\u0651\u0641 \u0627\u0644\u0645\u0624\u0642\u062A", "\u0627\u0645\u0633\u062D DNS", "\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D", "\u0634\u063A\u0651\u0644 \u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "\u0637\u0644\u0651\u0639 \u0627\u0644\u0639\u062F\u0627\u062F", "\u0627\u062E\u0641\u0650 \u0627\u0644\u0639\u062F\u0627\u062F", "\u0637\u0644\u0651\u0639 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645", "\u0627\u062E\u0641\u0650 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645" }; static readonly string SeqNote = Path.Combine(Badge.Dir, "sequence.txt");
+  public static List<string> Steps() { List<string> l = new List<string>(); try { foreach (string s in File.ReadAllText(SeqNote).Split(' ')) if (Array.IndexOf(StepIds, s) >= 0) l.Add(s); } catch { } return l; }
+  public static void Steps(List<string> l) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(SeqNote, string.Join(" ", l.ToArray())); } catch { } }
+  static List<string[]> Sequence() { List<string> on = Steps(); List<string[]> l = L(on.Count == 0 ? "\u0627\u062E\u062A\u0631 \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647\u0627" : "\u0634\u063A\u0651\u0644 " + on.Count + " \u0623\u0648\u0627\u0645\u0631 \u0628\u0636\u063A\u0637\u0629", "", on.Count == 0 ? "w" : "g", on.Count == 0 ? "" : "run"); for (int i = 0; i < StepIds.Length; i++) { int at = on.IndexOf(StepIds[i]); l.Add(new string[] { StepNames[i], at < 0 ? "" : "\u0631\u0642\u0645 " + (at + 1), at < 0 ? "w" : "g", "step:" + StepIds[i] }); } return l; }
+  // ---- plugins: small text files with a name and steps; they can never carry a program
+  public static readonly string PlugDir = Path.Combine(Badge.Dir, "plugins");
+  public static string[] Plug(string file) { List<string> l = new List<string>(); try { foreach (string s in File.ReadAllLines(file)) { string t = s.Trim(); if (l.Count == 0) { if (t != "") l.Add(t.Length > 40 ? t.Substring(0, 40) : t); continue; } if (t.StartsWith("step=") && Array.IndexOf(StepIds, t.Substring(5)) >= 0 || t.StartsWith("open=https://") || t.StartsWith("open=ms-settings:")) l.Add(t); } } catch { } return l.ToArray(); }
+  static List<string[]> Plugs() {
+    try { if (!Directory.Exists(PlugDir)) { Directory.CreateDirectory(PlugDir); File.WriteAllText(Path.Combine(PlugDir, "example.txt"), "\u062A\u062C\u0647\u064A\u0632 \u0627\u0644\u0644\u0639\u0628\r\nstep=web\r\nstep=dns\r\nstep=mode\r\n", Encoding.UTF8); } } catch { } List<string[]> l = L("\u0645\u062C\u0644\u062F \u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A", "\u062D\u0637 \u0645\u0644\u0641 txt \u0647\u0646\u0627", "w", "open:" + PlugDir); try { foreach (string f in Directory.GetFiles(PlugDir, "*.txt")) { string[] p = Plug(f); if (p.Length > 1) l.Add(new string[] { p[0], p.Length - 1 + " \u0623\u0648\u0627\u0645\u0631", "g", "plug:" + f }); } } catch { } l.Add(new string[] { "\u0627\u0644\u0625\u0636\u0627\u0641\u0629 \u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u0631\u0648\u0627\u0628\u0637 \u0628\u0633\u060C \u0645\u0627 \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0627\u0645\u062C", "", "w", "" }); return l;
+  }
+  static List<string[]> Helper() {   // looks at what is wrong and says what to do about it
+    List<string[]> l = new List<string[]>(); foreach (string id in new string[] { "scan", "why" }) try { foreach (string[] x in Read(Get(id))) if (x[2] == "a" || x[2] == "r") l.Add(new string[] { x[0] + ": " + x[1], "\u0634\u0648\u0641 \u0627\u0644\u062D\u0644", x[2], x[0].StartsWith("\u0627\u0644\u0642\u0631\u0635") ? "tool:8" : x[0].StartsWith("\u062A\u0639\u0631\u064A\u0641\u0627\u062A") ? "feat:drvbad" : x[0].StartsWith("\u0643\u0631\u062A") ? "feat:gpu" : id == "why" ? "feat:why" : "feat:err" }); } catch { }
+    int n = Boots.All().FindAll(delegate(Boot b) { return b.On && b.Mine; }).Count; if (n > 4) l.Add(new string[] { n + " \u0628\u0631\u0627\u0645\u062C \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0637\u0641\u0651 \u0627\u0644\u0644\u064A \u0645\u0627 \u062A\u062D\u062A\u0627\u062C\u0647", "a", "tool:7" }); if (Vault.List().Length == 0) l.Add(new string[] { "\u0645\u0627 \u0639\u0646\u062F\u0643 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629", "\u062E\u0630 \u0648\u062D\u062F\u0629 \u0642\u0628\u0644 \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "a", "tool:17" }); if (l.Count == 0) l.Add(new string[] { "\u062C\u0647\u0627\u0632\u0643 \u062A\u0645\u0627\u0645\u060C \u0645\u0627 \u0641\u064A\u0647 \u0634\u064A \u064A\u062D\u062A\u0627\u062C \u062D\u0644", "", "g", "" });
+    l.Add(new string[] { "\u0648\u0634 \u064A\u0633\u0648\u064A \u0643\u0644 \u062A\u0648\u064A\u0643\u061F", "", "w", "feat:explain" }); l.Add(new string[] { "\u0644\u064A\u0634 \u0646\u062A\u064A \u064A\u0642\u0637\u0651\u0639\u061F", "", "w", "feat:steady" }); l.Add(new string[] { "\u0644\u064A\u0634 \u062C\u0647\u0627\u0632\u064A \u064A\u0637\u0641\u064A\u061F", "", "w", "feat:why" }); return l;
+  }
+  static List<string[]> Explain() { List<string[]> l = new List<string[]>(); foreach (Tw t in One.All) l.Add(new string[] { t.Name, t.Does, One.On(t) ? "g" : "w", "" }); return l; }
+  static List<string[]> Trial() { List<string[]> l = L("\u0647\u0630\u064A \u0644\u0644\u062A\u062C\u0631\u0628\u0629. \u0643\u0644\u0647\u0627 \u062A\u0631\u062C\u0639", "", "a", ""); foreach (Tw t in One.All) if (t.Kind == 5) l.Add(new string[] { t.Name, One.On(t) ? "\u0645\u0637\u0628\u0651\u0642" : t.Does, One.On(t) ? "g" : "w", "tw:" + t.Id }); return l; }
+  static List<string[]> Restore() { string[] c = Vault.List(); int days = 999; if (c.Length > 0) { DateTime t; if (DateTime.TryParseExact(c[0], "yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t)) days = (int)(DateTime.Now - t).TotalDays; } return L("\u0622\u062E\u0631 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", c.Length == 0 ? "\u0645\u0627 \u0641\u064A\u0647" : Vault.Say(c[0]), days > 30 ? "a" : "g", "tool:17", days > 30 ? "\u0623\u0646\u0635\u062D\u0643 \u062A\u0627\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u0644\u062D\u064A\u0646" : "\u0646\u0633\u062E\u062A\u0643 \u062C\u062F\u064A\u062F\u0629\u060C \u0645\u0627 \u062A\u062D\u062A\u0627\u062C", "", days > 30 ? "a" : "g", "tool:17", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0644\u0646\u0642\u0637\u0629 \u0648\u064A\u0646\u062F\u0648\u0632", "System Restore", "w", "exe:rstrui.exe", "\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0646\u0642\u0627\u0637 \u0627\u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639", "", "w", "exe:SystemPropertiesProtection.exe"); }
+  static List<Feat> Own() {
+    List<Feat> l = new List<Feat>(); l.Add(F(0, "back", "\u0627\u0642\u062A\u0631\u0627\u062D \u0627\u0644\u0631\u062C\u0648\u0639", "\u0645\u062A\u0649 \u062A\u0627\u062E\u0630 \u0646\u0633\u062E\u0629", "", Restore)); l.Add(F(0, "space", "\u0648\u0634 \u0645\u0627\u0643\u0644 \u0627\u0644\u0642\u0631\u0635", "\u0623\u0643\u0628\u0631 \u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A", "", delegate { string u = Env(Environment.SpecialFolder.UserProfile); return Big(new string[] { u, Path.Combine(u, "AppData\\Local"), Path.Combine(u, "AppData\\Roaming"), Env(Environment.SpecialFolder.ProgramFiles), Env(Environment.SpecialFolder.ProgramFilesX86) }); }));
+    l.Add(F(1, "tools", "\u0623\u062F\u0648\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632", "\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062E\u0641\u064A\u0629", "", delegate { return Doors("\u0645\u062F\u064A\u0631 \u0627\u0644\u0623\u062C\u0647\u0632\u0629", "devmgmt.msc", "\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0623\u0642\u0631\u0627\u0635", "diskmgmt.msc", "\u0639\u0627\u0631\u0636 \u0627\u0644\u0623\u062D\u062F\u0627\u062B", "eventvwr.msc", "\u0627\u0644\u062E\u062F\u0645\u0627\u062A", "services.msc", "\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629", "taskschd.msc", "\u0645\u0632\u0627\u064A\u0627 \u0648\u064A\u0646\u062F\u0648\u0632", "OptionalFeatures.exe", "\u0645\u062D\u0631\u0631 \u0627\u0644\u0631\u064A\u062C\u0633\u062A\u0631\u064A", "regedit.exe", "\u0633\u064A\u0627\u0633\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632 (Pro \u0628\u0633)", "gpedit.msc", "\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", "wf.msc", "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", "certmgr.msc", "\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645", "msinfo32.exe", "\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0647\u0627\u0645", "taskmgr.exe", "\u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0642\u0631\u0635", "cleanmgr.exe", "\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0627\u0644\u0646\u0638\u0627\u0645", "rstrui.exe", "\u0627\u0644\u064A\u062F \u0648\u0627\u0644\u0643\u0646\u062A\u0631\u0648\u0644\u0631", "joy.cpl", "\u0627\u0644\u0645\u0627\u0648\u0633", "main.cpl", "\u0641\u062D\u0635 \u0627\u0644\u0631\u0627\u0645", "MdSched.exe", "\u0641\u062D\u0635 DirectX", "dxdiag.exe"); }));
+    l.Add(F(1, "pages", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "\u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629", "", delegate { return Doors("\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A\u0629", "ms-settings:defaultapps", "\u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A", "ms-settings:appsfeatures", "\u0627\u0644\u0644\u063A\u0627\u062A", "ms-settings:regionlanguage", "\u0627\u0644\u062E\u0637\u0648\u0637", "ms-settings:fonts", "\u0627\u0644\u0625\u0634\u0639\u0627\u0631\u0627\u062A", "ms-settings:notifications", "\u0627\u0644\u062B\u064A\u0645\u0627\u062A", "ms-settings:themes", "\u0627\u0644\u0623\u0644\u0648\u0627\u0646", "ms-settings:colors", "\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", "ms-settings:taskbar", "\u0642\u0627\u0626\u0645\u0629 \u0627\u0628\u062F\u0623", "ms-settings:personalization-start", "\u0627\u0644\u0635\u0648\u062A", "ms-settings:sound", "\u0627\u0644\u0634\u0627\u0634\u0629", "ms-settings:display", "\u0627\u0644\u0637\u0627\u0642\u0629", "ms-settings:powersleep", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "ms-settings:startupapps", "\u0627\u0644\u062A\u062E\u0632\u064A\u0646", "ms-settings:storagesense", "\u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629", "ms-settings:privacy", "\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u0627\u0644\u0645\u0634\u0627\u0643\u0644", "ms-settings:troubleshoot"); }));
+    l.Add(F(1, "look", "\u0634\u0643\u0644 \u0648\u064A\u0646\u062F\u0648\u0632", "\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0634\u0643\u0644 \u0648\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A", "", delegate { List<string[]> r = new List<string[]>(); foreach (Tw t in One.All) if (t.Kind == 4) r.Add(new string[] { t.Name, One.On(t) ? "\u0645\u0637\u0628\u0651\u0642" : t.Does, One.On(t) ? "g" : "w", "tw:" + t.Id }); return r; }));
+    l.Add(F(3, "priv", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629", "\u0637\u0641\u0651 \u0627\u0644\u062A\u062A\u0628\u0639", "", delegate { List<string[]> r = new List<string[]>(); foreach (Tw t in One.All) if (t.Kind == 3) r.Add(new string[] { t.Name, One.On(t) ? "\u0645\u0637\u0628\u0651\u0642" : t.Does, One.On(t) ? "g" : "w", "tw:" + t.Id }); return r; }));
+    l.Add(F(4, "dns", "\u0633\u0628\u0627\u0642 DNS", "\u0645\u064A\u0646 \u0627\u0644\u0623\u0633\u0631\u0639 \u0639\u0646\u062F\u0643", "ms-settings:network-status", DnsRace)); l.Add(F(4, "steady", "\u062B\u0628\u0627\u062A \u0627\u0644\u0646\u062A", "\u0627\u0644\u0628\u0646\u0642 \u0648\u0627\u0644\u0627\u0647\u062A\u0632\u0627\u0632 \u0648\u0627\u0644\u0636\u0627\u064A\u0639", "", Steady)); l.Add(F(4, "live", "\u0627\u0644\u0628\u0646\u0642 \u0627\u0644\u0645\u0628\u0627\u0634\u0631", "\u0631\u0633\u0645 \u062D\u064A \u0644\u0644\u0646\u062A", "", delegate { return L("\u0627\u0641\u062A\u062D \u0627\u0644\u0631\u0633\u0645 \u0627\u0644\u062D\u064A", "", "g", "tool:5"); }));
+    l.Add(F(5, "hist", "\u0633\u062C\u0644 \u0627\u0644\u0644\u0639\u0628", "\u0643\u0645 \u0644\u0639\u0628\u062A \u0648\u0645\u062A\u0649", "", Sessions)); l.Add(F(5, "size", "\u062D\u062C\u0645 \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0643\u0645 \u0645\u0627\u062E\u0630\u0629 \u0645\u0646 \u0627\u0644\u0642\u0631\u0635", "", delegate { return Steam(false); })); l.Add(F(5, "upg", "\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628 Steam", "", delegate { return Steam(true); })); l.Add(F(5, "shots", "\u0635\u0648\u0631 \u0648\u0645\u0642\u0627\u0637\u0639 \u0627\u0644\u0644\u0639\u0628", "\u0627\u0641\u062A\u062D \u0645\u062C\u0644\u062F\u0627\u062A\u0647\u0627", "", delegate { return Folders(false); })); l.Add(F(5, "saves", "\u0646\u0633\u062E \u062D\u0641\u0638\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "My Games \u0648 Saved Games", "", delegate { return Folders(true); })); l.Add(F(5, "shader", "\u0643\u0627\u0634 \u0627\u0644\u0634\u064A\u062F\u0631", "\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0628\u0633", "", Shaders));
+    l.Add(F(5, "gset", "\u0635\u0648\u062A \u0648\u064A\u062F \u0648\u062A\u0633\u062C\u064A\u0644", "\u0644\u0643\u0644 \u0644\u0639\u0628\u0629 \u0644\u062D\u0627\u0644\u0647\u0627", "", delegate { return Doors("\u0635\u0648\u062A \u0643\u0644 \u0644\u0639\u0628\u0629 \u0644\u062D\u0627\u0644\u0647\u0627", "ms-settings:apps-volume", "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "ms-settings:gaming-captures", "\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "ms-settings:gaming-gamemode", "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0644\u0643\u0644 \u0644\u0639\u0628\u0629", "ms-settings:display-advancedgraphics", "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u064A\u062F", "joy.cpl"); })); l.Add(F(5, "gprof", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644 \u0643\u0644 \u0644\u0639\u0628\u0629", "\u0627\u0644\u0639\u062F\u0627\u062F \u0648\u0627\u0644\u0625\u064A\u0645 \u0648\u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "", delegate { return L("\u0627\u0641\u062A\u062D \u0623\u0644\u0639\u0627\u0628\u064A", "", "g", "tool:16", "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629", "", "w", "tool:2", "\u0646\u0633\u062E \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "", "w", "tool:17"); }));
+    l.Add(F(6, "file", "\u0641\u062D\u0635 \u0645\u0644\u0641", "\u0627\u0644\u0628\u0635\u0645\u0629 SHA-256 \u0648 JSON", "", delegate { return L("\u0627\u062E\u062A\u0631 \u0645\u0644\u0641", "", "g", "file"); })); l.Add(F(6, "log", "\u0633\u062C\u0644 \u0627\u0644\u0623\u0648\u0627\u0645\u0631", "\u0643\u0644 \u0634\u064A \u0633\u0648\u0627\u0647 \u0627\u0644\u0645\u0646\u064A\u0648", "", Log)); l.Add(F(6, "web", "\u062D\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0642\u0639", "Roblox \u0648 Epic \u0648 Steam", "", Sites)); l.Add(F(6, "conf", "\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "\u0627\u0641\u062A\u062D\u0647\u0627 \u0628\u0627\u0644\u0645\u0641\u0643\u0631\u0629", "", delegate { List<string[]> r = new List<string[]>(); foreach (Game g in Game.All(false)) { string f = Files.Of(g.Name); if (f != null && File.Exists(f)) r.Add(new string[] { g.Name, "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0642\u0628\u0644 \u0645\u0627 \u062A\u063A\u064A\u0651\u0631", "w", "edit:" + f }); } r.Add(new string[] { "\u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0646\u064A\u0648", "", "w", "open:" + Badge.Dir }); return r; }));
+    l.Add(F(7, "seq", "\u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", "\u0643\u0630\u0627 \u0634\u064A \u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629", "", Sequence)); l.Add(F(7, "help", "\u0627\u0644\u0645\u0633\u0627\u0639\u062F", "\u064A\u0644\u0642\u0649 \u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0648\u064A\u0642\u0648\u0644 \u0627\u0644\u062D\u0644", "", Helper)); l.Add(F(7, "award", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u062C\u0648\u0627\u0626\u0632 \u0639\u0644\u0649 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0643", "", Awards)); l.Add(F(7, "bench", "\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0623\u062F\u0627\u0621", "\u0645\u0639\u0627\u0644\u062C \u0648\u0631\u0627\u0645 \u0648\u0642\u0631\u0635", "", Bench)); l.Add(F(7, "cmp", "\u0642\u0628\u0644 \u0648\u0628\u0639\u062F", "\u0634\u0648\u0641 \u0641\u0631\u0642 \u0627\u0644\u062A\u0648\u064A\u0643", "", Compare)); l.Add(F(7, "matrix", "\u062C\u062F\u0648\u0644 \u0627\u0644\u062A\u0648\u0627\u0641\u0642", "\u0623\u064A \u062A\u0648\u064A\u0643 \u064A\u0646\u0641\u0639 \u0644\u062C\u0647\u0627\u0632\u0643", "", Matrix)); l.Add(F(7, "trial", "\u062A\u0648\u064A\u0643\u0627\u062A \u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062C\u062F\u064A\u062F\u0629 \u0648\u062A\u0631\u062C\u0639", "", Trial)); l.Add(F(7, "plug", "\u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A", "\u0623\u0648\u0627\u0645\u0631 \u0645\u0646 \u0645\u0644\u0641", "", Plugs)); l.Add(F(7, "sync", "\u0646\u0642\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "\u0644\u062C\u0647\u0627\u0632\u0643 \u0627\u0644\u062B\u0627\u0646\u064A", "", delegate { return L("\u0627\u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A \u0641\u064A \u0645\u0644\u0641", "\u0648\u0627\u0646\u0642\u0644\u0647 \u0644\u062C\u0647\u0627\u0632\u0643 \u0627\u0644\u062B\u0627\u0646\u064A", "w", "export", "\u062C\u064A\u0628 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A \u0645\u0646 \u0645\u0644\u0641", "\u064A\u0633\u0623\u0644\u0643 \u0642\u0628\u0644", "w", "import"); })); l.Add(F(7, "report", "\u062A\u0642\u0631\u064A\u0631 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0645\u0644\u0641 \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "", delegate { return L("\u0633\u0648\u0651 \u0627\u0644\u062A\u0642\u0631\u064A\u0631", "\u064A\u0627\u062E\u0630 \u062F\u0642\u064A\u0642\u0629", "g", "report", "\u0645\u0627 \u0641\u064A\u0647 \u0639\u0646\u0648\u0627\u0646 \u0646\u062A\u0643 \u0648\u0644\u0627 \u0643\u0644\u0645\u0627\u062A \u0633\u0631", "", "w", ""); })); l.Add(F(7, "new", "\u0648\u0634 \u0627\u0644\u062C\u062F\u064A\u062F", "\u0646\u0633\u062E \u0627\u0644\u0645\u0646\u064A\u0648", "", Changes)); l.Add(F(7, "explain", "\u0634\u0631\u062D \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u0648\u0634 \u064A\u0633\u0648\u064A \u0643\u0644 \u0648\u0627\u062D\u062F", "", Explain)); return l;
+  }
+  public static string Check(string f, List<string[]> l) {
+    FileInfo i = new FileInfo(f); l.Add(new string[] { "\u0627\u0644\u0645\u0644\u0641", i.Name, "w", "" }); l.Add(new string[] { "\u0627\u0644\u062D\u062C\u0645", i.Length < 1 << 20 ? i.Length.ToString("#,0") + " B" : Size(i.Length), "w", "" }); using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create()) using (FileStream s = i.OpenRead()) { string x = BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); l.Add(new string[] { "SHA-256", x.Substring(0, 32), "g", "" }); l.Add(new string[] { "", x.Substring(32), "g", "" }); }
+    if (i.Length < 4 << 20 && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) { string t = File.ReadAllText(f); int at = Json(t); l.Add(new string[] { "JSON", at < 0 ? "\u0633\u0644\u064A\u0645" : "\u0641\u064A\u0647 \u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u0633\u0637\u0631 " + (t.Substring(0, Math.Min(at, t.Length)).Split('\n').Length), at < 0 ? "g" : "r", "" }); }
+    if (i.Length < 8 << 20 && System.Text.RegularExpressions.Regex.IsMatch(i.Extension, "^\\.(json|txt|log|ini|cfg|xml|csv)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) { int n = 0; foreach (string s in File.ReadAllLines(f)) if (s.Trim() != "" && n++ < 200) l.Add(new string[] { "", s.Length > 90 ? s.Substring(0, 90) : s, System.Text.RegularExpressions.Regex.IsMatch(s, "error|fail", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "r" : "w", "" }); } return "";
+  }
+  public static int Json(string s) { int i = 0; if (s.Length > 0 && s[0] == 0xFEFF) i = 1; if (!Val(s, ref i, 0)) return i; Skip(s, ref i); return i == s.Length ? -1 : i; }   // -1 = right, otherwise where it breaks
+  static void Skip(string s, ref int i) { while (i < s.Length && " \t\r\n".IndexOf(s[i]) >= 0) i++; }
+  static bool Str(string s, ref int i) { if (i >= s.Length || s[i] != '"') return false; for (i++; i < s.Length; i++) { if (s[i] == '"') { i++; return true; } if (s[i] < ' ') return false; if (s[i] == '\\') i++; } return false; }
+  static bool Val(string s, ref int i, int deep) {
+    Skip(s, ref i); if (i >= s.Length || deep > 200) return false; char c = s[i]; if (c == '"') return Str(s, ref i);
+    if (c == '{' || c == '[') { char end = c == '{' ? '}' : ']'; i++; Skip(s, ref i); if (i < s.Length && s[i] == end) { i++; return true; } while (true) { if (c == '{') { Skip(s, ref i); if (!Str(s, ref i)) return false; Skip(s, ref i); if (i >= s.Length || s[i] != ':') return false; i++; } if (!Val(s, ref i, deep + 1)) return false; Skip(s, ref i); if (i >= s.Length) return false; if (s[i] == ',') { i++; continue; } if (s[i] == end) { i++; return true; } return false; } }
+    foreach (string w in new string[] { "true", "false", "null" }) if (string.CompareOrdinal(s, i, w, 0, w.Length) == 0) { i += w.Length; return true; } int from = i; while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++; double d; if (i > from && double.TryParse(s.Substring(from, i - from), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) return true; i = from; return false;
+  }
+}
+
+public partial class MenuForm {
+  const int TCenter = 19, TList = 20, TLab = 21, TMod = 22; int cat; Feat now; List<string[]> lines; int turn; Mod open; Btn renewDown;
+  void BuildEnd() {
+    renewDown = Make(top, "\u062A\u062D\u062F\u064A\u062B", Look.Amber, Look.Ink, 24, -Side + 12, 738, Side - 24, 42, delegate { Renew(); }); renewDown.Name = "Update"; renewDown.Show = false;
+    Btn l = Make(top, "English", Look.Grey, Look.White, 19, 470, 26, 100, 52, delegate { Lang.Set(!Lang.En); Lay(); Speak(); }); l.Name = "Language"; l.Art = delegate(Graphics g, Btn b) { Look.Fill(g, b.R, 14, Look.Grey); Look.Text(g, Lang.En ? "\u0639\u0631\u0628\u064A" : "English", 19, b.R, Look.White, Look.Mid, false); };
+  }
+  void OpenFeat(Feat f) { now = f; lines = null; sheetNo = 0; int mine = ++turn; tool = TList; page = PSub; hint = ""; listen = -1; Quit(); Lay(); Speak(); Thread t = new Thread(delegate() { List<string[]> l; try { l = Centre.Read(f); } catch { l = new List<string[]>(); l.Add(new string[] { "\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u0642\u0631\u0627 \u0647\u0630\u064A \u0627\u0644\u0635\u0641\u062D\u0629", "", "r", "" }); } Later(delegate { if (mine != turn) return; lines = l; if (page == PSub && tool == TList) Lay(); dirty = true; }); }); t.IsBackground = true; t.Start(); }
+  void Again(Feat f) { int keep = sheetNo; string say = hint; OpenFeat(f); hint = say; sheetNo = keep; }
+  void Act(string a) {
+    int i = a.IndexOf(':'); string k = i < 0 ? a : a.Substring(0, i), v = i < 0 ? "" : a.Substring(i + 1);
+    if (k == "url") { if (!Open(v)) hint = "\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A"; dirty = true; } if (k == "exe") { string f = Win.Tool(v); if (!Open(File.Exists(f) ? f : v)) hint = "\u0645\u0648 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0648\u064A\u0646\u062F\u0648\u0632\u0643"; dirty = true; } if (k == "open") { try { Directory.CreateDirectory(v); } catch { } Open(v); }
+    if (k == "tool") OpenTool(int.Parse(v)); if (k == "feat") OpenFeat(Centre.Get(v)); if (k == "tw") { Flip(One.Get(v)); Again(now); } if (k == "power") { hint = Win.Run("powercfg.exe", "/setactive " + v, 6000) == 0 ? "\u062A\u063A\u064A\u0651\u0631\u062A \u062E\u0637\u0629 \u0627\u0644\u0637\u0627\u0642\u0629" : "\u0645\u0627 \u0636\u0628\u0637"; Diary.Add("\u062A\u063A\u064A\u0651\u0631\u062A \u062E\u0637\u0629 \u0627\u0644\u0637\u0627\u0642\u0629"); Again(now); } if (k == "edit") Open(Win.Tool("notepad.exe"), v);
+    if (k == "snap") { Centre.Take(); hint = "\u0627\u0646\u062D\u0641\u0638 \u0627\u0644\u0642\u064A\u0627\u0633. \u0637\u0628\u0651\u0642 \u0627\u0644\u062A\u0648\u064A\u0643 \u0648\u0627\u0631\u062C\u0639 \u0647\u0646\u0627"; Again(now); } if (k == "step") { List<string> l = Centre.Steps(); if (!l.Remove(v)) l.Add(v); Centre.Steps(l); Again(now); }
+    if (k == "run") Go("\u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", Centre.Steps().ConvertAll<string>(delegate(string s) { return "step=" + s; })); if (k == "plug") { string[] p = Centre.Plug(v); if (p.Length > 1) { List<string> l = new List<string>(p); l.RemoveAt(0); Go(p[0], l); } }
+    if (k == "file") { using (OpenFileDialog d = new OpenFileDialog()) if (d.ShowDialog(this) == DialogResult.OK) { string f = d.FileName; Feat x = new Feat { Cat = 6, Id = "file", Name = "\u0641\u062D\u0635 \u0645\u0644\u0641", Get = delegate { List<string[]> l = new List<string[]>(); Centre.Check(f, l); return l; } }; OpenFeat(x); } }
+    if (k == "save") Copy(v); if (k == "export") Export(); if (k == "import") Import(); if (k == "report") Report();
+    if (k == "fav") { List<string> l = Mods.Loved(); if (!l.Remove(v)) l.Add(v); Mods.Loved(l); Lay(); dirty = true; }
+  }
+  static bool Open(string exe, string file) { try { ProcessStartInfo i = new ProcessStartInfo(exe, "\"" + file + "\""); i.UseShellExecute = false; using (Process.Start(i)) { } return true; } catch { return false; } }
+  void Go(string name, List<string> steps) {
+    string list = ""; foreach (string s in steps) { int at = s.StartsWith("step=") ? Array.IndexOf(Centre.StepIds, s.Substring(5)) : -1; list += (list == "" ? "" : "\u060C ") + Lang.T(at >= 0 ? Centre.StepNames[at] : "\u064A\u0641\u062A\u062D \u0631\u0627\u0628\u0637"); }
+    Cover("\u0646\u0634\u063A\u0651\u0644 " + name + "\u061F", list, false, Skin.Accent, null, "\u0634\u063A\u0651\u0644", delegate { Hide(true); Diary.Add("\u0633\u0644\u0633\u0644\u0629: " + name); foreach (string s in steps) if (s.StartsWith("open=")) Open(s.Substring(5)); else Step(s.Substring(5)); hint = "\u062A\u0645"; if (page == PSub) Lay(); dirty = true; }, "\u0644\u0627");
+  }
+  void Step(string s) {
+    if (s == "copy") Vault.Take(games); if (s == "mode") One.Set(One.Get("gamemode"), true); if (s == "hud") SetHud(true, false); if (s == "nohud") SetHud(false, false); if (s == "dot" || s == "nodot") { dot = GameAim.Dot.Read(); dot[3] = s == "dot" ? 1 : 0; GameAim.Dot.Write(dot); if (dot[3] == 1 && !GameAim.Dot.Running()) Win.StartDot(self); }
+    if (s == "clean" || s == "dns" || s == "web") { Thread t = new Thread(delegate() { try { int n; if (s == "clean") Broom.Go(true, out n); if (s == "dns") Win.Run("ipconfig.exe", "/flushdns", 8000); if (s == "web") Win.End(false, Browsers); } catch { } }); t.IsBackground = true; t.Start(); }
+  }
+  void Copy(string from) {
+    hint = "\u0646\u062D\u0641\u0638..."; dirty = true; Thread t = new Thread(delegate() { string say; try { DirectoryInfo d = new DirectoryInfo(from); if (Centre.Weigh(d, Stopwatch.StartNew(), 20000) > 1L << 30) say = "\u0623\u0643\u0628\u0631 \u0645\u0646 1 GB\u060C \u0627\u0646\u0633\u062E\u0647\u0627 \u0628\u0646\u0641\u0633\u0643"; else { string to = Path.Combine(Path.Combine(Path.Combine(Badge.Dir, "saves"), d.Name), DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture)); Clone(d, to); say = "\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629: " + d.Name; Diary.Add(say); } } catch { say = "\u0645\u0627 \u0636\u0628\u0637"; } Later(delegate { hint = say; dirty = true; }); }); t.IsBackground = true; t.Start();
+  }
+  static void Clone(DirectoryInfo d, string to) { Directory.CreateDirectory(to); foreach (FileInfo f in d.GetFiles()) f.CopyTo(Path.Combine(to, f.Name)); foreach (DirectoryInfo x in d.GetDirectories()) if ((x.Attributes & FileAttributes.ReparsePoint) == 0) Clone(x, Path.Combine(to, x.Name)); }
+  static readonly string[] Moves = { "aim.txt", "hud.txt", "keys.txt", "look.txt", "profiles.txt", "custom.txt", "sequence.txt", "lang.txt", "loved.txt" };
+  internal static string Pack() { StringBuilder b = new StringBuilder("GAME MENU SETTINGS 1\r\n"); foreach (string n in Moves) { string f = Path.Combine(Badge.Dir, n); if (File.Exists(f)) foreach (string s in File.ReadAllLines(f)) b.Append(n + "\t" + s + "\r\n"); } foreach (Tw t in One.All) if (One.On(t)) b.Append("tweak\t" + t.Id + "\r\n"); return b.ToString(); }
+  internal static List<string> Unpack(string text) {   // only the menu's own small notes and tweaks it knows; gives back the tweaks
+    string[] l = text.Replace("\r", "").Split('\n'); if (l[0].Trim('\uFEFF', ' ') != "GAME MENU SETTINGS 1") return null; Dictionary<string, List<string>> d = new Dictionary<string, List<string>>(); List<string> tw = new List<string>(); foreach (string s in l) { int i = s.IndexOf('\t'); if (i < 0) continue; string n = s.Substring(0, i), v = s.Substring(i + 1); if (n == "tweak") { if (One.Get(v) != null) tw.Add(v); } else if (Array.IndexOf(Moves, n) >= 0) { if (!d.ContainsKey(n)) d[n] = new List<string>(); d[n].Add(v); } }
+    Directory.CreateDirectory(Badge.Dir); foreach (KeyValuePair<string, List<string>> k in d) File.WriteAllLines(Path.Combine(Badge.Dir, k.Key), k.Value.ToArray()); return tw;
+  }
+  void Export() { using (SaveFileDialog d = new SaveFileDialog()) { d.FileName = "GAME_MENU settings.txt"; d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); if (d.ShowDialog(this) != DialogResult.OK) return; try { File.WriteAllText(d.FileName, Pack(), Encoding.UTF8); hint = "\u0627\u0646\u062D\u0641\u0638 \u0627\u0644\u0645\u0644\u0641"; } catch { hint = "\u0645\u0627 \u0636\u0628\u0637"; } dirty = true; } }
+  void Import() { string f = null; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Settings|*.txt"; if (d.ShowDialog(this) == DialogResult.OK) f = d.FileName; } if (f == null) return; Cover("\u0646\u062C\u064A\u0628 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u061F", "\u062A\u062A\u0628\u062F\u0644 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u062A\u062A\u0637\u0628\u0651\u0642 \u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0645\u0644\u0641", false, Skin.Accent, null, "\u0643\u0645\u0651\u0644", delegate { Hide(true); try { Vault.Take(games); List<string> t = Unpack(File.ReadAllText(f)); if (t == null) hint = "\u0647\u0630\u0627 \u0645\u0648 \u0645\u0644\u0641 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u064A\u0648"; else { foreach (string s in t) One.Set(One.Get(s), true); dot = GameAim.Dot.Read(); hint = "\u062A\u0645. \u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0646 \u062C\u062F\u064A\u062F \u0639\u0634\u0627\u0646 \u0627\u0644\u0634\u0643\u0644"; Diary.Add("\u0627\u0646\u062C\u0627\u0628\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0646 \u0645\u0644\u0641"); } } catch { hint = "\u0645\u0627 \u0636\u0628\u0637"; } Lay(); dirty = true; }, "\u0644\u0627"); }
+  void Report() {
+    hint = "\u0646\u0633\u0648\u064A \u0627\u0644\u062A\u0642\u0631\u064A\u0631..."; dirty = true; Thread t = new Thread(delegate() { string say; try { StringBuilder b = new StringBuilder("GAME MENU  -  " + DateTime.Now.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "\r\n"); foreach (string id in new string[] { "scan", "why", "cpu", "gpu", "ram", "board", "disk", "drvbad", "def", "temp", "steady", "matrix", "log" }) { Feat f = Centre.Get(id); b.Append("\r\n== " + Lang.T(f.Name) + "\r\n"); try { foreach (string[] x in Centre.Read(f)) b.Append((x[2] == "r" ? "!! " : x[2] == "a" ? "!  " : "   ") + Lang.T(x[0]) + (x[1] == "" ? "" : "  :  " + Lang.T(x[1])) + "\r\n"); } catch { b.Append("   --\r\n"); } } string to = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "GAME_MENU report.txt"); File.WriteAllText(to, b.ToString(), Encoding.UTF8); say = "\u0627\u0644\u062A\u0642\u0631\u064A\u0631 \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628"; Diary.Add("\u062A\u0642\u0631\u064A\u0631 \u0627\u0644\u062C\u0647\u0627\u0632"); } catch { say = "\u0645\u0627 \u0636\u0628\u0637"; } Later(delegate { hint = say; dirty = true; }); }); t.IsBackground = true; t.Start();
+  }
+  void Session(Game g) {   // how long he played, looked up once in a while
+    string id = g.Url != null && g.Url.StartsWith("steam://rungameid/") ? g.Url.Substring(18) : null; if (g.Exe == "?" && id == null) return; DateTime from = DateTime.Now;
+    Thread t = new Thread(delegate() { int gone = 0; bool seen = false; DateTime last = from; while (!closing) { Thread.Sleep(5000); bool on = false; try { if (g.Exe != "?") { Process[] p = Process.GetProcessesByName(g.Exe); on = p.Length > 0; foreach (Process x in p) x.Dispose(); } else on = One.Value("Software\\Valve\\Steam", "RunningAppID") == id; } catch { } if (on) { if (!seen) from = DateTime.Now; seen = true; gone = 0; last = DateTime.Now; } else if (++gone > (seen ? 6 : 60)) break; } int m = (int)(last - from).TotalMinutes; if (seen && m > 0) try { List<string> l = new List<string>(); if (File.Exists(Centre.Played)) l.AddRange(File.ReadAllLines(Centre.Played)); l.Insert(0, from.Ticks + "|" + g.Name + "|" + m); if (l.Count > 300) l.RemoveRange(300, l.Count - 300); File.WriteAllLines(Centre.Played, l.ToArray()); } catch { } }); t.IsBackground = true; t.Start();
+  }
+
+  List<Feat> Doors() { return Centre.All.FindAll(delegate(Feat f) { return f.Cat == (tool == TLab ? 7 : cat); }); }
+  void LayCentre() {
+    if (tool == TCenter) Tabs(Centre.Cats, cat, delegate(int i) { cat = i; });
+    if (tool == TCenter || tool == TLab) { List<Feat> l = Doors(); for (int i = 0; i < l.Count && i < 12; i++) { Feat f = l[i]; Btn b = Make(sub, f.Name, Look.Grey, Look.White, 24, 1056 - 336 - i % 3 * 348, (tool == TLab ? 184 : 232) + i / 3 * 118, 336, 108, delegate { OpenFeat(f); }); b.Name = "Feat " + f.Id; b.Art = delegate(Graphics g, Btn q) { Card(g, q.R, false); Look.Fill(g, Of(q.R, 322, 26, 5, 56), 2, tool == TLab ? Look.Amber : ToolColors[(f.Cat * 2 + 1) % 9]); Look.Text(g, f.Name, 25, Of(q.R, 14, 14, 296, 44), Look.White, Look.End, true); Look.Text(g, f.Does, 18, Of(q.R, 14, 60, 296, 32), Look.Muted, Look.End, true); }; } }
+    if (tool == TList) {
+      Make(sub, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 22, 24, 104, 110, 52, delegate { turn++; OpenTool(now.Cat == 7 ? TLab : TCenter); }).Name = "Back"; if (lines != null && now.Id != "file") Make(sub, "\u0623\u0639\u062F \u0627\u0644\u0641\u062D\u0635", Look.Grey, Look.White, 20, 144, 104, 116, 52, delegate { hint = ""; OpenFeat(now); }).Name = "Read again"; if (!string.IsNullOrEmpty(now.Go)) Make(sub, "\u0627\u0641\u062A\u062D\u0647\u0627", Skin.Accent, Look.Ink, 21, 270, 104, 110, 52, delegate { Act((now.Go.Contains(":") ? "url:" : "exe:") + now.Go); }).Name = "Open tool";
+      if (lines == null) return; Pager(lines.Count, 9); for (int i = 0; i < 9 && sheetNo * 9 + i < lines.Count; i++) { string[] x = lines[sheetNo * 9 + i]; if (x[3] == "") continue; string a = x[3], w = a.StartsWith("tw:") ? (x[2] == "g" ? "\u0631\u062C\u0651\u0639\u0647" : "\u0637\u0628\u0651\u0642") : a.StartsWith("step:") ? (x[2] == "g" ? "\u0634\u064A\u0644\u0647" : "\u0623\u0636\u0641") : a.StartsWith("save:") || a == "export" || a == "snap" ? "\u0627\u062D\u0641\u0638" : a == "run" || a.StartsWith("plug:") || a.StartsWith("power:") || a == "report" ? "\u0634\u063A\u0651\u0644" : a == "file" || a == "import" ? "\u0627\u062E\u062A\u0631" : "\u0627\u0641\u062A\u062D"; Btn b = Make(sub, w, w == "\u0631\u062C\u0651\u0639\u0647" || w == "\u0634\u064A\u0644\u0647" ? Look.Grey : Skin.Accent, w == "\u0631\u062C\u0651\u0639\u0647" || w == "\u0634\u064A\u0644\u0647" ? Look.White : Look.Ink, 20, 36, 172 + i * 59 + 6, 110, 41, delegate { Act(a); }); b.Name = "Line " + (i + 1); }
+    }
+    if (tool == TMod) {
+      Mod m = open; Make(sub, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 22, 24, 104, 130, 52, delegate { OpenTool(TMods); }).Name = "Back"; bool on = m.Url == null && Mods.On(m); Btn b = Make(sub, m.Url != null ? "\u0627\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629" : on ? "\u0634\u064A\u0644\u0647" : "\u0631\u0643\u0651\u0628\u0647", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 28, 24, 440, 400, 74, delegate { if (m.Url != null) Open(m.Url); else { bool ok = on ? Mods.Remove(m) : Mods.Install(m); dot = GameAim.Dot.Read(); hint = !ok ? "\u0645\u0627 \u0636\u0628\u0637" : on ? "\u0627\u0646\u0634\u0627\u0644\u060C \u0648\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644" : "\u062A\u0631\u0643\u0651\u0628: " + m.Name; } Lay(); dirty = true; }); b.Name = "Install"; b.On = Fits(m) == ""; bool love = Mods.Loved().Contains(m.Id); Make(sub, love ? "\u0641\u064A \u0627\u0644\u0645\u0641\u0636\u0644\u0629" : "\u0623\u0636\u0641\u0647 \u0644\u0644\u0645\u0641\u0636\u0644\u0629", love ? Look.Amber : Look.Grey, love ? Look.Ink : Look.White, 24, 24, 526, 400, 66, delegate { Act("fav:" + m.Id); }).Name = "Favourite";
+    }
+  }
+  void DrawCentre(Graphics g, ref string say) {
+    if (tool == TCenter && say == "") say = "\u0635\u0641\u062D\u0627\u062A \u062A\u0642\u0631\u0627 \u062C\u0647\u0627\u0632\u0643 \u0628\u0633. \u0645\u0627 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0636\u063A\u0637\u062A"; if (tool == TLab && say == "") say = "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A: \u0623\u0634\u064A\u0627\u0621 \u062C\u062F\u064A\u062F\u0629 \u0648\u062A\u062C\u0631\u064A\u0628\u064A\u0629";
+    if (tool == TList) {
+      if (lines == null) { ToolIcon(g, 12, Look.R(540, 0, 1, 1).X, Look.S(320), Skin.Accent); Look.Text(g, "\u0646\u0642\u0631\u0627...", 34, Look.R(24, 380, 1032, 70), Look.White, Look.Mid, true); if (say == "") say = "\u0644\u062D\u0638\u0629"; return; }
+      for (int i = 0; i < 9 && sheetNo * 9 + i < lines.Count; i++) { string[] x = lines[sheetNo * 9 + i]; Rectangle r = Look.R(24, 172 + i * 59, 1032, 53); Card(g, r, false); int left = x[3] == "" ? 16 : 136; if (x[2] != "w") Look.Disc(g, Of(r, 1002, 18, 16, 16), Tone(x[2])); if (x[1] == "") Look.Text(g, x[0], 22, Of(r, left, 0, 978 - left, 53), Look.White, Look.End, true); else if (x[0] == "") Look.Text(g, x[1], 17, Of(r, left, 0, 978 - left, 53), x[2] == "r" ? Look.Coral : Look.White, Look.Start, false); else { Look.Text(g, x[0], 21, Of(r, 520, 0, 466, 53), Look.White, Look.End, true); Look.Text(g, x[1], 19, Of(r, left, 0, 510 - left, 53), x[2] == "w" ? Look.Muted : Tone(x[2]), Look.Start, Lang.Arabic(Lang.T(x[1]))); } } if (say == "") say = now.Does == null ? now.Name : now.Does;
+    }
+    if (tool == TMod) {
+      Mod m = open; Mods.Picture(g, m, Look.R(24, 176, 400, 250)); bool on = m.Url == null && Mods.On(m); string no = Fits(m), same = m.Id.StartsWith("cur") ? "\u0623\u064A \u0645\u0648\u062F \u0645\u0627\u0648\u0633 \u062B\u0627\u0646\u064A" : m.Id.StartsWith("wall") ? "\u0623\u064A \u062E\u0644\u0641\u064A\u0629 \u062B\u0627\u0646\u064A\u0629" : m.Id.StartsWith("aim") ? "\u0623\u064A \u0625\u064A\u0645 \u062B\u0627\u0646\u064A" : "\u0645\u0627 \u0641\u064A\u0647"; string hist = "\u0645\u0627 \u062A\u0631\u0643\u0651\u0628 \u0642\u0628\u0644"; foreach (string s in Diary.Read()) if (s.EndsWith("\u0645\u0648\u062F: " + m.Name)) { hist = s.Replace("|", "   "); break; }
+      string[] a = { "\u0627\u0644\u0627\u0633\u0645", m.Name, "\u0627\u0644\u0642\u0633\u0645", m.For, "\u0627\u0644\u0646\u0633\u062E\u0629", m.Ver, "\u0627\u0644\u0645\u0637\u0648\u0651\u0631", m.Url != null ? "\u0627\u0644\u0635\u0641\u062D\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629" : "GAME MENU", "\u064A\u062D\u062A\u0627\u062C", m.Needs == null ? "\u0648\u0644\u0627 \u0634\u064A" : m.Needs + " \u0627\u0644\u0623\u0635\u0644\u064A\u0629", "\u064A\u062A\u0639\u0627\u0631\u0636 \u0645\u0639", same, "\u0627\u0644\u062A\u0648\u0627\u0641\u0642", no == "" ? "\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u062C\u0647\u0627\u0632\u0643" : no, "\u0633\u0644\u0627\u0645\u0629 \u0627\u0644\u0645\u0644\u0641", m.Url != null ? "\u0631\u0627\u0628\u0637 \u0628\u0633" : !on ? "\u0645\u0648 \u0645\u0631\u0643\u0651\u0628" : Mods.Whole(m) ? "\u0633\u0644\u064A\u0645" : "\u0646\u0627\u0642\u0635\u060C \u0634\u064A\u0644\u0647 \u0648\u0631\u0643\u0651\u0628\u0647", "\u0648\u0634 \u0627\u0644\u062C\u062F\u064A\u062F", "1.0 \u0623\u0648\u0644 \u0646\u0633\u062E\u0629", "\u0622\u062E\u0631 \u0645\u0631\u0629", hist };
+      for (int i = 0; i < a.Length; i += 2) { Rectangle r = Look.R(444, 176 + i / 2 * 52, 612, 46); Card(g, r, false); Look.Text(g, a[i], 19, Of(r, 440, 0, 156, 46), Skin.Accent, Look.End, true); Look.Text(g, a[i + 1], 19, Of(r, 14, 0, 420, 46), i == 12 ? (no == "" ? Look.Mint : Look.Amber) : Look.White, Look.End, true); } if (say == "") say = m.Does;
+    }
+  }
+}
+
+static partial class Centre {
+  const string Head = "$ErrorActionPreference='SilentlyContinue'; function L($a,$b,$c='w'){ [string]$a+[char]9+[string]$b+[char]9+$c }; ";
+  static readonly Feat[] Reads = {
+    new Feat { Cat = 0, Id = "scan", Name = "\u0641\u062D\u0635 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", Does = "\u0627\u0644\u0645\u0634\u0627\u0643\u0644 \u0627\u0644\u0644\u064A \u062A\u0623\u062B\u0631 \u0639\u0644\u064A\u0643", Go = "", Ps = "$o=Get-CimInstance Win32_OperatingSystem; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { if($_.Size){ $p=[int]($_.FreeSpace*100/$_.Size); L ('\u0627\u0644\u0642\u0631\u0635 '+$_.DeviceID) ('\u0641\u0627\u0636\u064A '+$p+'%') $(if($p -lt 8){'r'}elseif($p -lt 15){'a'}else{'g'}) } }; $d=[int]((Get-Date)-$o.LastBootUpTime).TotalDays; L '\u0622\u062E\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644' ('\u0642\u0628\u0644 '+$d+' \u064A\u0648\u0645') $(if($d -gt 7){'a'}else{'g'}); $e=@(Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2;StartTime=(Get-Date).AddDays(-1)}).Count; L '\u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u064A\u0648\u0645' $e $(if($e -gt 20){'a'}else{'g'}); $w=(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') -or (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'); L '\u062A\u062D\u062F\u064A\u062B \u064A\u0633\u062A\u0646\u0649 \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644' $(if($w){'\u0646\u0639\u0645'}else{'\u0644\u0627'}) $(if($w){'a'}else{'g'}); $b=@(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0 AND ConfigManagerErrorCode<>22 AND ConfigManagerErrorCode<>45').Count; L '\u062A\u0639\u0631\u064A\u0641\u0627\u062A \u0641\u064A\u0647\u0627 \u0645\u0634\u0643\u0644\u0629' $b $(if($b){'r'}else{'g'}); Get-CimInstance -Namespace root/microsoft/windows/storage MSFT_PhysicalDisk | ForEach-Object { L ('\u0635\u062D\u0629 '+$_.FriendlyName) $(if($_.HealthStatus -eq 0){'\u0633\u0644\u064A\u0645'}else{'\u0641\u064A\u0647 \u0645\u0634\u0643\u0644\u0629'}) $(if($_.HealthStatus -eq 0){'g'}else{'r'}) }" },
+    new Feat { Cat = 0, Id = "why", Name = "\u0644\u064A\u0634 \u064A\u0639\u0644\u0642 \u0623\u0648 \u064A\u0637\u0641\u064A", Does = "\u064A\u0642\u0631\u0627 \u0627\u0644\u0633\u062C\u0644 \u0648\u064A\u0642\u0648\u0644 \u0627\u0644\u0633\u0628\u0628", Go = "eventvwr.msc", Ps = "$s=(Get-Date).AddDays(-30); function C($h){ @(Get-WinEvent -FilterHashtable $h).Count }; $n=C @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=41;StartTime=$s}; if($n){ L ('\u0627\u0646\u0637\u0641\u0649 \u0641\u062C\u0623\u0629 '+$n+' \u0645\u0631\u0629') '\u0643\u0647\u0631\u0628\u0627 \u0623\u0648 \u062D\u0631\u0627\u0631\u0629 \u0623\u0648 \u062A\u0639\u0644\u064A\u0642' 'a' }; $n=C @{LogName='System';ProviderName='Microsoft-Windows-WER-SystemErrorReporting';Id=1001;StartTime=$s}; if($n){ L ('\u0634\u0627\u0634\u0629 \u0632\u0631\u0642\u0627 '+$n+' \u0645\u0631\u0629') '\u063A\u0627\u0644\u0628\u0627\u064B \u062A\u0639\u0631\u064A\u0641 \u0623\u0648 \u0631\u0627\u0645' 'r' }; $n=C @{LogName='System';ProviderName='Microsoft-Windows-WHEA-Logger';Level=1,2,3;StartTime=$s}; if($n){ L ('\u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u0642\u0637\u0639 '+$n+' \u0645\u0631\u0629') '\u062D\u0631\u0627\u0631\u0629 \u0623\u0648 \u0643\u0633\u0631 \u0633\u0631\u0639\u0629' 'r' }; $n=C @{LogName='System';ProviderName='disk';Id=7,51,153;StartTime=$s}; if($n){ L ('\u0623\u062E\u0637\u0627\u0621 \u0641\u064A \u0627\u0644\u0642\u0631\u0635 '+$n+' \u0645\u0631\u0629') '\u0627\u0646\u0633\u062E \u0645\u0644\u0641\u0627\u062A\u0643 \u0627\u0644\u0645\u0647\u0645\u0629' 'r' }; $n=C @{LogName='System';ProviderName='Display';Id=4101;StartTime=$s}; if($n){ L ('\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0639\u0644\u0651\u0642 '+$n+' \u0645\u0631\u0629') '\u062D\u062F\u0651\u062B \u062A\u0639\u0631\u064A\u0641 \u0627\u0644\u0643\u0631\u062A' 'a' }; Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error';Id=1000;StartTime=$s} | Group-Object { $_.Properties[0].Value } | Sort-Object Count -Descending | Select-Object -First 8 | ForEach-Object { L $_.Name ('\u0637\u0644\u0639 \u0644\u062D\u0627\u0644\u0647 '+$_.Count+' \u0645\u0631\u0629') $(if($_.Count -gt 5){'a'}else{'w'}) }" },
+    new Feat { Cat = 0, Id = "err", Name = "\u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u0646\u0638\u0627\u0645", Does = "\u0622\u062E\u0631 7 \u0623\u064A\u0627\u0645", Go = "eventvwr.msc", Ps = "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2;StartTime=(Get-Date).AddDays(-7)} | Group-Object ProviderName | Sort-Object Count -Descending | Select-Object -First 27 | ForEach-Object { L ($_.Name -replace '^Microsoft-Windows-','') ([string]$_.Count+' x   '+$_.Group[0].TimeCreated.ToString('dd/MM HH:mm')) $(if($_.Count -gt 20){'a'}else{'w'}) }" },
+    new Feat { Cat = 0, Id = "reg", Name = "\u0631\u064A\u062C\u0633\u062A\u0631\u064A \u062E\u0631\u0628\u0627\u0646", Does = "\u0645\u062F\u062E\u0644\u0627\u062A \u0645\u0644\u0641\u0647\u0627 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F", Go = "", Ps = "$k='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run'; $r=foreach($p in $k){ $i=Get-Item $p; if($i){ foreach($n in $i.GetValueNames()){ $v=[Environment]::ExpandEnvironmentVariables([string]$i.GetValue($n)); if($v -match '^\\s*\"([^\"]+)\"' -or $v -match '^\\s*(.+?\\.exe)'){ [pscustomobject]@{N=$n;F=$matches[1]} } } } }; foreach($x in $r){ if([IO.Path]::IsPathRooted($x.F) -and -not (Test-Path -LiteralPath $x.F)){ L $x.N '\u064A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0648\u0645\u0644\u0641\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F' 'a' } }; Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName -and $_.InstallLocation -and -not (Test-Path -LiteralPath $_.InstallLocation.Trim([char]34)) } | ForEach-Object { L $_.DisplayName '\u0645\u062C\u0644\u062F\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F' 'a' }" },
+    new Feat { Cat = 0, Id = "drvbad", Name = "\u0645\u0634\u0627\u0643\u0644 \u0627\u0644\u062A\u0639\u0631\u064A\u0641\u0627\u062A", Does = "\u0623\u064A \u0642\u0637\u0639\u0629 \u062A\u0639\u0631\u064A\u0641\u0647\u0627 \u062E\u0631\u0628\u0627\u0646", Go = "devmgmt.msc", Ps = "Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0' | ForEach-Object { L $_.Name $(if($_.ConfigManagerErrorCode -eq 22){'\u0623\u0646\u062A \u0645\u0637\u0641\u064A\u0647\u0627'}elseif($_.ConfigManagerErrorCode -eq 28){'\u0645\u0627 \u0644\u0647\u0627 \u062A\u0639\u0631\u064A\u0641'}elseif($_.ConfigManagerErrorCode -eq 45){'\u0645\u0648 \u0645\u0631\u0643\u0651\u0628\u0629'}else{'\u062E\u0637\u0623 '+$_.ConfigManagerErrorCode}) $(if($_.ConfigManagerErrorCode -in 22,45){'w'}else{'r'}) }" },
+    new Feat { Cat = 0, Id = "drv", Name = "\u0627\u0644\u062A\u0639\u0631\u064A\u0641\u0627\u062A", Does = "\u0627\u0644\u0625\u0635\u062F\u0627\u0631 \u0648\u0627\u0644\u062A\u0627\u0631\u064A\u062E", Go = "devmgmt.msc", Ps = "Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceClass -in 'DISPLAY','NET','MEDIA','BLUETOOTH','HDC','SCSIADAPTER' -and $_.DriverProviderName -ne 'Microsoft' } | Sort-Object DeviceName -Unique | ForEach-Object { L $_.DeviceName ([string]$_.DriverVersion+$(if($_.DriverDate){'   '+$_.DriverDate.ToString('yyyy/MM')})) }" },
+    new Feat { Cat = 0, Id = "disk", Name = "\u0635\u062D\u0629 \u0627\u0644\u0623\u0642\u0631\u0627\u0635", Does = "SSD \u0648 HDD", Go = "", Ps = "Get-CimInstance -Namespace root/microsoft/windows/storage MSFT_PhysicalDisk | ForEach-Object { L $_.FriendlyName ($(if($_.HealthStatus -eq 0){'\u0633\u0644\u064A\u0645'}elseif($_.HealthStatus -eq 1){'\u062A\u062D\u0630\u064A\u0631'}else{'\u062E\u0631\u0628\u0627\u0646'})+'   '+$(if($_.MediaType -eq 4){'SSD'}elseif($_.MediaType -eq 3){'HDD'})+'   '+[int]($_.Size/1GB)+' GB') $(if($_.HealthStatus -eq 0){'g'}elseif($_.HealthStatus -eq 1){'a'}else{'r'}) }; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { L ('\u0627\u0644\u0642\u0631\u0635 '+$_.DeviceID) ([string][int]($_.FreeSpace/1GB)+' / '+[int]($_.Size/1GB)+' GB') }" },
+    new Feat { Cat = 0, Id = "upd", Name = "\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632", Does = "\u0627\u0644\u0644\u064A \u062A\u0631\u0643\u0651\u0628 \u0648\u0645\u062A\u0649", Go = "ms-settings:windowsupdate-history", Ps = "Get-CimInstance Win32_QuickFixEngineering | Sort-Object { [datetime]$_.InstalledOn } -Descending | ForEach-Object { L $_.HotFixID ($_.Description+'   '+$(if($_.InstalledOn){([datetime]$_.InstalledOn).ToString('yyyy/MM/dd')})) }" },
+    new Feat { Cat = 1, Id = "svc", Name = "\u0627\u0644\u062E\u062F\u0645\u0627\u062A", Does = "\u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0627\u0644\u0644\u064A \u0648\u0627\u0642\u0641\u0629", Go = "services.msc", Ps = "$a=Get-CimInstance Win32_Service; L '\u0634\u063A\u0627\u0644\u0629 \u0627\u0644\u062D\u064A\u0646' (@($a | Where-Object State -eq 'Running').Count) 'g'; $a | Where-Object { $_.StartMode -eq 'Auto' -and $_.State -ne 'Running' } | ForEach-Object { L $_.DisplayName '\u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0648\u0648\u0627\u0642\u0641\u0629' }" },
+    new Feat { Cat = 1, Id = "task", Name = "\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629", Does = "\u0648\u0634 \u064A\u0634\u062A\u063A\u0644 \u0644\u062D\u0627\u0644\u0647", Go = "taskschd.msc", Ps = "$s=New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\\').GetTasks(0) | ForEach-Object { L $_.Name $(if($_.Enabled){'\u0634\u063A\u0627\u0644\u0629'}else{'\u0645\u0637\u0641\u064A\u0629'}) $(if($_.Enabled){'g'}else{'w'}) }" },
+    new Feat { Cat = 1, Id = "feat", Name = "\u0645\u0632\u0627\u064A\u0627 \u0648\u064A\u0646\u062F\u0648\u0632", Does = "\u0627\u0644\u0645\u0631\u0643\u0651\u0628 \u0645\u0646\u0647\u0627", Go = "OptionalFeatures.exe", Ps = "Get-CimInstance Win32_OptionalFeature -Filter 'InstallState=1' | Sort-Object Caption | ForEach-Object { L $(if($_.Caption){$_.Caption}else{$_.Name}) '\u0645\u0631\u0643\u0651\u0628\u0629' 'g' }" },
+    new Feat { Cat = 1, Id = "env", Name = "\u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645", Does = "Environment Variables", Go = "SystemPropertiesAdvanced.exe", Ps = "$u=[Environment]::GetEnvironmentVariables('User'); foreach($n in ($u.Keys | Sort-Object)){ L $n $(if($n -match 'KEY|TOKEN|SECRET|PASS'){'\u0645\u062E\u0641\u064A'}else{$u[$n]}) }; $m=[Environment]::GetEnvironmentVariables('Machine'); foreach($n in ($m.Keys | Sort-Object)){ L $n $(if($n -match 'KEY|TOKEN|SECRET|PASS'){'\u0645\u062E\u0641\u064A'}else{$m[$n]}) }" },
+    new Feat { Cat = 1, Id = "hosts", Name = "\u0645\u0644\u0641 Hosts", Does = "\u0644\u0644\u0639\u0631\u0636 \u0628\u0633", Go = "", Ps = "$x=@(Get-Content (Join-Path $env:SystemRoot 'System32\\drivers\\etc\\hosts') | Where-Object { $_ -match '^\\s*[0-9a-fA-F:.]+\\s+\\S' }); foreach($l in $x){ $p=$l.Trim() -split '\\s+'; L $p[1] $p[0] $(if($p[1] -eq 'localhost'){'g'}else{'a'}) }" },
+    new Feat { Cat = 1, Id = "power", Name = "\u062E\u0637\u0637 \u0627\u0644\u0637\u0627\u0642\u0629", Does = "\u0628\u062F\u0651\u0644 \u0628\u0636\u063A\u0637\u0629", Go = "ms-settings:powersleep", Ps = "powercfg.exe /l | ForEach-Object { if($_ -match '([0-9a-f]{8}-[0-9a-f-]{27})\\s+\\((.+)\\)\\s*(\\*?)'){ (L $matches[2] $(if($matches[3]){'\u0634\u063A\u0627\u0644\u0629 \u0627\u0644\u062D\u064A\u0646'}else{''}) $(if($matches[3]){'g'}else{'w'}))+[char]9+$(if($matches[3]){''}else{'power:'+$matches[1]}) } }" },
+    new Feat { Cat = 2, Id = "cpu", Name = "\u0627\u0644\u0645\u0639\u0627\u0644\u062C", Does = "", Go = "", Ps = "Get-CimInstance Win32_Processor | ForEach-Object { L '\u0627\u0644\u0627\u0633\u0645' $_.Name.Trim(); L '\u0627\u0644\u0623\u0646\u0648\u064A\u0629' $_.NumberOfCores; L '\u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062A' $_.NumberOfLogicalProcessors; L '\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629' ([string]$_.MaxClockSpeed+' MHz'); L '\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u062D\u064A\u0646' ([string]$_.CurrentClockSpeed+' MHz'); L '\u0627\u0644\u0643\u0627\u0634 L3' ([string][int]($_.L3CacheSize/1024)+' MB'); L '\u0627\u0644\u0634\u063A\u0644 \u0627\u0644\u062D\u064A\u0646' ([string]$_.LoadPercentage+'%'); L '\u0627\u0644\u0645\u0642\u0628\u0633' $_.SocketDesignation }" },
+    new Feat { Cat = 2, Id = "gpu", Name = "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", Does = "", Go = "ms-settings:display-advancedgraphics", Ps = "Get-CimInstance Win32_VideoController | Where-Object { $_.PNPDeviceID -like 'PCI*' } | ForEach-Object { L '\u0627\u0644\u0627\u0633\u0645' $_.Name; L '\u0627\u0644\u062A\u0639\u0631\u064A\u0641' $_.DriverVersion; if($_.DriverDate){ L '\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u062A\u0639\u0631\u064A\u0641' $_.DriverDate.ToString('yyyy/MM/dd') $(if($_.DriverDate -lt (Get-Date).AddMonths(-9)){'a'}else{'g'}) }; if($_.CurrentHorizontalResolution){ L '\u0627\u0644\u062F\u0642\u0629' ([string]$_.CurrentHorizontalResolution+' x '+$_.CurrentVerticalResolution+'   '+$_.CurrentRefreshRate+' Hz') } }" },
+    new Feat { Cat = 2, Id = "ram", Name = "\u0627\u0644\u0631\u0627\u0645", Does = "\u0643\u0644 \u0642\u0637\u0639\u0629 \u0648\u0633\u0631\u0639\u062A\u0647\u0627", Go = "", Ps = "$m=@(Get-CimInstance Win32_PhysicalMemory); $m | ForEach-Object { L $_.DeviceLocator ([string][int]($_.Capacity/1GB)+' GB   '+$_.ConfiguredClockSpeed+' MHz   '+([string]$_.Manufacturer).Trim()) }; $o=Get-CimInstance Win32_OperatingSystem; L '\u0641\u0627\u0636\u064A \u0627\u0644\u062D\u064A\u0646' ([string][math]::Round($o.FreePhysicalMemory/1MB,1)+' GB') 'g'; $s=@($m | ForEach-Object { $_.Speed } | Sort-Object -Unique)[-1]; $c=@($m | ForEach-Object { $_.ConfiguredClockSpeed } | Sort-Object)[0]; if($s -and $c -and $c -lt $s){ L '\u0627\u0644\u0631\u0627\u0645 \u0623\u0628\u0637\u0623 \u0645\u0646 \u0633\u0631\u0639\u062A\u0647\u0627' '\u0634\u063A\u0651\u0644 XMP \u0645\u0646 \u0627\u0644\u0628\u0627\u064A\u0648\u0633' 'a' }; if($m.Count -eq 1){ L '\u0642\u0637\u0639\u0629 \u0648\u062D\u062F\u0629 \u0628\u0633' '\u0642\u0637\u0639\u062A\u064A\u0646 \u0623\u0633\u0631\u0639 \u0644\u0644\u0623\u0644\u0639\u0627\u0628' 'a' }" },
+    new Feat { Cat = 2, Id = "board", Name = "\u0627\u0644\u0644\u0648\u062D\u0629 \u0627\u0644\u0623\u0645", Does = "\u0648\u0627\u0644\u0628\u0627\u064A\u0648\u0633", Go = "msinfo32.exe", Ps = "$b=Get-CimInstance Win32_BaseBoard; L '\u0627\u0644\u0634\u0631\u0643\u0629' $b.Manufacturer; L '\u0627\u0644\u0645\u0648\u062F\u064A\u0644' $b.Product; $i=Get-CimInstance Win32_BIOS; L '\u0627\u0644\u0628\u0627\u064A\u0648\u0633' $i.SMBIOSBIOSVersion; if($i.ReleaseDate){ L '\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u0628\u0627\u064A\u0648\u0633' $i.ReleaseDate.ToString('yyyy/MM/dd') }" },
+    new Feat { Cat = 2, Id = "usb", Name = "\u0623\u062C\u0647\u0632\u0629 USB", Does = "\u0643\u0644 \u0627\u0644\u0644\u064A \u0645\u0634\u0628\u0648\u0643", Go = "devmgmt.msc", Ps = "Get-CimInstance Win32_PnPEntity -Filter \"PNPDeviceID LIKE 'USB%' OR PNPDeviceID LIKE 'HID%'\" | Where-Object { $_.Name -and $_.Name -notmatch 'Root Hub|Composite|HID-compliant (vendor|consumer|system)' } | Sort-Object Name -Unique | ForEach-Object { L $_.Name $_.PNPClass $(if($_.Status -eq 'OK'){'g'}else{'a'}) }" },
+    new Feat { Cat = 2, Id = "mon", Name = "\u0627\u0644\u0634\u0627\u0634\u0627\u062A", Does = "", Go = "ms-settings:display", Ps = "Get-CimInstance -Namespace root/wmi WmiMonitorID | ForEach-Object { L (-join ($_.UserFriendlyName | Where-Object { $_ } | ForEach-Object { [char]$_ })) ((-join ($_.ManufacturerName | Where-Object { $_ } | ForEach-Object { [char]$_ }))+'   '+$_.YearOfManufacture) }; Get-CimInstance Win32_VideoController | Where-Object CurrentRefreshRate | ForEach-Object { L $_.Name ([string]$_.CurrentHorizontalResolution+' x '+$_.CurrentVerticalResolution+'   '+$_.CurrentRefreshRate+' Hz') 'g' }" },
+    new Feat { Cat = 2, Id = "snd", Name = "\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0635\u0648\u062A", Does = "", Go = "ms-settings:sound", Ps = "Get-CimInstance Win32_PnPEntity -Filter \"PNPClass='AudioEndpoint'\" | Sort-Object Name | ForEach-Object { L $_.Name $(if($_.Status -eq 'OK'){'\u0634\u063A\u0627\u0644'}else{'\u0645\u0648 \u0634\u063A\u0627\u0644'}) $(if($_.Status -eq 'OK'){'g'}else{'w'}) }" },
+    new Feat { Cat = 2, Id = "bat", Name = "\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0629", Does = "\u0644\u0644\u0627\u0628\u062A\u0648\u0628", Go = "ms-settings:batterysaver", Ps = "Get-CimInstance Win32_Battery | ForEach-Object { L '\u0627\u0644\u0634\u062D\u0646' ([string]$_.EstimatedChargeRemaining+'%') $(if($_.EstimatedChargeRemaining -lt 20){'r'}else{'g'}); L '\u0627\u0644\u0627\u0633\u0645' $_.Name }" },
+    new Feat { Cat = 2, Id = "temp", Name = "\u0627\u0644\u062D\u0631\u0627\u0631\u0629", Does = "\u062D\u0631\u0627\u0631\u0629 \u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", Go = "", Ps = "$x=Join-Path $env:SystemRoot 'System32\\nvidia-smi.exe'; if(Test-Path $x){ $v=(& $x --query-gpu=name,temperature.gpu,fan.speed,power.draw,clocks.gr,memory.used --format=csv,noheader | Select-Object -First 1) -split ',\\s*'; if($v.Count -ge 6){ $t=[int][double]$v[1]; L $v[0] ([string]$t+' C') $(if($t -ge 85){'r'}elseif($t -ge 75){'a'}else{'g'}); L '\u0627\u0644\u0645\u0631\u0648\u062D\u0629' $v[2]; L '\u0627\u0644\u0643\u0647\u0631\u0628\u0627' $v[3]; L '\u0627\u0644\u0633\u0631\u0639\u0629' $v[4]; L '\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0643\u0631\u062A' $v[5] } } else { L '\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629' '\u0646\u0642\u0631\u0627 \u062D\u0631\u0627\u0631\u0629 NVIDIA \u0628\u0633' }; L '\u0627\u0644\u0645\u0639\u0627\u0644\u062C' '\u0648\u064A\u0646\u062F\u0648\u0632 \u0645\u0627 \u064A\u0639\u0637\u064A\u0647\u0627 \u0628\u062F\u0648\u0646 \u0628\u0631\u0646\u0627\u0645\u062C \u062E\u0627\u0635'" },
+    new Feat { Cat = 3, Id = "def", Name = "\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0645\u0627\u064A\u0629", Does = "\u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633 \u0648\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", Go = "windowsdefender:", Ps = "Get-CimInstance -Namespace root/SecurityCenter2 AntiVirusProduct | ForEach-Object { $on=([int]$_.productState -band 0x1000) -ne 0; $new=([int]$_.productState -band 0x10) -eq 0; L $_.displayName $(if(-not $on){'\u0645\u0637\u0641\u064A'}elseif($new){'\u0634\u063A\u0627\u0644 \u0648\u0645\u062D\u062F\u0651\u062B'}else{'\u0634\u063A\u0627\u0644 \u0648\u064A\u0628\u064A \u062A\u062D\u062F\u064A\u062B'}) $(if(-not $on){'w'}elseif($new){'g'}else{'a'}) }; foreach($p in @('DomainProfile','\u0634\u0628\u0643\u0629 \u0627\u0644\u0634\u0631\u0643\u0629'),@('StandardProfile','\u0627\u0644\u0634\u0628\u0643\u0629 \u0627\u0644\u062E\u0627\u0635\u0629'),@('PublicProfile','\u0627\u0644\u0634\u0628\u0643\u0629 \u0627\u0644\u0639\u0627\u0645\u0629')){ $f=(Get-ItemProperty ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\'+$p[0])).EnableFirewall; L ('\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A: '+$p[1]) $(if($f -eq 0){'\u0645\u0637\u0641\u064A'}else{'\u0634\u063A\u0627\u0644'}) $(if($f -eq 0){'r'}else{'g'}) }; $u=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA; L '\u0631\u0633\u0627\u0644\u0629 Yes \u0648 No' $(if($u -eq 0){'\u0645\u0637\u0641\u064A\u0629'}else{'\u0634\u063A\u0627\u0644\u0629'}) $(if($u -eq 0){'r'}else{'g'}); $b=Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State'; if($b){ L 'Secure Boot' $(if($b.UEFISecureBootEnabled -eq 1){'\u0634\u063A\u0627\u0644'}else{'\u0645\u0637\u0641\u064A'}) $(if($b.UEFISecureBootEnabled -eq 1){'g'}else{'a'}) }" },
+    new Feat { Cat = 3, Id = "aud", Name = "\u0641\u062D\u0635 \u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", Does = "\u0627\u0644\u062A\u0648\u0642\u064A\u0639 \u0648\u0627\u0644\u0645\u0643\u0627\u0646", Go = "", Ps = "$k='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run'; $r=foreach($p in $k){ $i=Get-Item $p; if($i){ foreach($n in $i.GetValueNames()){ $v=[Environment]::ExpandEnvironmentVariables([string]$i.GetValue($n)); if($v -match '^\\s*\"([^\"]+)\"' -or $v -match '^\\s*(.+?\\.exe)'){ [pscustomobject]@{N=$n;F=$matches[1]} } } } }; foreach($x in $r){ if(-not (Test-Path -LiteralPath $x.F)){ L $x.N '\u0645\u0644\u0641\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F' 'a'; continue }; $s=(Get-AuthenticodeSignature -LiteralPath $x.F).Status; if($s -eq 'Valid'){ L $x.N '\u0645\u0648\u0642\u0651\u0639 \u0645\u0646 \u0634\u0631\u0643\u062A\u0647' 'g' } elseif($x.F -match '\\\\Temp\\\\'){ L $x.N '\u0628\u062F\u0648\u0646 \u062A\u0648\u0642\u064A\u0639 \u0648\u0641\u064A \u0645\u062C\u0644\u062F \u0645\u0624\u0642\u062A. \u0627\u0641\u062D\u0635\u0647' 'r' } else { L $x.N '\u0628\u062F\u0648\u0646 \u062A\u0648\u0642\u064A\u0639. \u062A\u0623\u0643\u062F \u0625\u0646\u0643 \u062A\u0639\u0631\u0641\u0647' 'a' } }" },
+    new Feat { Cat = 3, Id = "perm", Name = "\u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0627\u0645\u062C", Does = "\u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627 \u0648\u0627\u0644\u0645\u0627\u064A\u0643 \u0648\u0627\u0644\u0645\u0648\u0642\u0639", Go = "ms-settings:privacy", Ps = "foreach($c in @('webcam','\u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627'),@('microphone','\u0627\u0644\u0645\u0627\u064A\u0643'),@('location','\u0627\u0644\u0645\u0648\u0642\u0639')){ $p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\'+$c[0]; foreach($k in @(Get-ChildItem $p)+@(Get-ChildItem ($p+'\\NonPackaged'))){ if(-not $k -or $k.PSChildName -eq 'NonPackaged'){ continue }; $v=Get-ItemProperty $k.PSPath; $n=($k.PSChildName -replace '^.*#','') -replace '_[a-z0-9]{13}$',''; if($v.Value -eq 'Allow' -or $k.PSPath -like '*NonPackaged*'){ L $n $c[1] $(if($v.LastUsedTimeStop -eq 0 -and $v.LastUsedTimeStart){'r'}else{'w'}) } } }" },
+    new Feat { Cat = 3, Id = "fw", Name = "\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", Does = "\u0628\u0631\u0627\u0645\u062C \u0645\u0633\u0645\u0648\u062D \u0644\u0647\u0627 \u062A\u0633\u062A\u0642\u0628\u0644", Go = "wf.msc", Ps = "$f=New-Object -ComObject HNetCfg.FwPolicy2; $f.Rules | Where-Object { $_.Enabled -and $_.Direction -eq 1 -and $_.Action -eq 1 -and $_.ApplicationName -and $_.ApplicationName -notmatch 'system32|^System$' } | Sort-Object Name -Unique | Select-Object -First 90 | ForEach-Object { L $_.Name ([IO.Path]::GetFileName($_.ApplicationName)) }" },
+    new Feat { Cat = 3, Id = "cert", Name = "\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", Does = "\u0627\u0644\u0644\u064A \u0627\u0646\u0636\u0627\u0641\u062A \u0644\u062D\u0633\u0627\u0628\u0643", Go = "certmgr.msc", Ps = "$m=@(Get-ChildItem Cert:\\LocalMachine\\Root | ForEach-Object Thumbprint); Get-ChildItem Cert:\\CurrentUser\\Root | Where-Object { $m -notcontains $_.Thumbprint } | ForEach-Object { L ($_.Subject -replace '^CN=([^,]+).*','$1') ('\u0625\u0644\u0649 '+$_.NotAfter.ToString('yyyy/MM')) 'a' }" },
+    new Feat { Cat = 4, Id = "ad", Name = "\u0643\u0631\u062A \u0627\u0644\u0646\u062A", Does = "\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u0639\u0646\u0627\u0648\u064A\u0646", Go = "ms-settings:network-status", Ps = "Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' | ForEach-Object { $c=$_; $a=Get-CimInstance Win32_NetworkAdapter -Filter ('Index='+$c.Index); L '\u0627\u0644\u0643\u0631\u062A' $c.Description; L '\u0627\u0644\u0646\u0648\u0639' $a.NetConnectionID; if($a.Speed){ $s=[int]($a.Speed/1e6); L '\u0627\u0644\u0633\u0631\u0639\u0629' ([string]$s+' Mbps') $(if($s -lt 200){'a'}else{'g'}) }; L '\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062C\u0647\u0627\u0632' $c.IPAddress[0]; L '\u0627\u0644\u0631\u0627\u0648\u062A\u0631' ($c.DefaultIPGateway -join ' '); L 'DNS' ($c.DNSServerSearchOrder -join '  ') }" },
+    new Feat { Cat = 4, Id = "use", Name = "\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0646\u062A", Does = "\u0645\u0646 \u0622\u062E\u0631 \u062A\u0634\u063A\u064A\u0644", Go = "ms-settings:datausage", Ps = "Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Where-Object { $_.BytesReceivedPersec -gt 1MB } | ForEach-Object { L $_.Name (([string][math]::Round($_.BytesReceivedPersec/1GB,2))+' GB \u0646\u0632\u0644   '+[math]::Round($_.BytesSentPersec/1GB,2)+' GB \u0631\u0641\u0639') }" },
+    new Feat { Cat = 6, Id = "proc", Name = "\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0634\u063A\u0627\u0644\u0629", Does = "\u0645\u064A\u0646 \u064A\u0627\u0643\u0644 \u0627\u0644\u062C\u0647\u0627\u0632", Go = "taskmgr.exe", Ps = "Get-Process | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{N=$_.Name;C=$_.Count;M=($_.Group | Measure-Object WorkingSet64 -Sum).Sum} } | Sort-Object M -Descending | Select-Object -First 27 | ForEach-Object { L $_.N ([string][int]($_.M/1MB)+' MB'+$(if($_.C -gt 1){'   x'+$_.C})) $(if($_.M -gt 1.5GB){'a'}else{'w'}) }" } };
+}
+
+static partial class Lang { static readonly string[] Words = {
+"\u0648\u0627\u0644\u0628\u0627\u0642\u064A \u0645\u0646 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629: FPS \u0639\u0644\u0649 240\u060C \u0648 World Detail \u0648 Particle Detail \u0639\u0644\u0649 Performance", "The rest is inside the game: FPS at 240, World Detail and Particle Detail on Performance",
+"1 \u0648 2 \u0641\u064A Display\u060C \u0648\u0645\u0646 3 \u0625\u0644\u0649 8 \u0641\u064A Graphics", "1 and 2 are in Display, 3 to 8 are in Graphics",
+"\u0627\u0644\u0639\u0628", "Play",
+"\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "Settings",
+"\u0631\u062C\u0651\u0639 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A", "Undo my settings",
+"\u0631\u062C\u0648\u0639", "Back",
+"\u0635\u063A\u064A\u0631", "Small",
+"\u0648\u0633\u0637", "Medium",
+"\u0643\u0628\u064A\u0631", "Large",
+"\u0646\u062D\u062F\u0651\u062B \u0627\u0644\u0645\u0646\u064A\u0648", "Updating the menu",
+"\u0644\u062D\u0638\u0629", "One moment",
+"\u0645\u0627 \u062A\u062D\u062F\u0651\u062B", "Not updated",
+"\u0634\u064A\u0643 \u0639\u0644\u0649 \u0627\u0644\u0646\u062A \u0648\u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629", "Check your internet and try again",
+"\u0627\u0644\u0646\u062A: ", "Net: ",
+"\u0627\u0644\u0631\u0627\u0645: ", "RAM: ",
+"\u0641\u062D\u0635 \u0627\u0644\u062C\u0647\u0627\u0632: ", "PC check: ",
+"\u0644\u0627\u0628\u062A\u0648\u0628", "Laptop",
+"\u0644\u0627\u0628\u062A\u0648\u0628 \u0636\u0639\u064A\u0641", "Weak laptop",
+"\u0628\u064A\u0633\u064A \u0636\u0639\u064A\u0641 \u0643\u062B\u064A\u0631", "Very weak PC",
+"\u0628\u064A\u0633\u064A \u0631\u0627\u0645\u0647 \u0642\u0644\u064A\u0644", "Low memory PC",
+"\u0628\u064A\u0633\u064A \u0645\u0639\u0627\u0644\u062C\u0647 \u0636\u0639\u064A\u0641", "Weak processor PC",
+"\u0628\u064A\u0633\u064A \u0648\u0633\u0637", "Mid PC",
+"\u0628\u064A\u0633\u064A \u0642\u0648\u064A", "Strong PC",
+"\u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F", "New tweak",
+"\u062A\u0648\u064A\u0643 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631", "PC tweak",
+"\u0623\u0633\u0631\u0639 \u0648\u0647\u0648 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u062D\u0646", "Faster while plugged in",
+"\u0642\u0648\u064A\u060C \u0648\u064A\u0641\u0636\u0651\u064A \u0627\u0644\u0631\u0627\u0645 \u0628\u0639\u062F", "Strong, frees memory too",
+"\u064A\u0648\u0642\u0641 \u0643\u0644 \u0634\u064A \u064A\u0633\u062D\u0628", "Stops everything heavy",
+"\u0642\u0648\u064A\u060C \u064A\u0641\u0636\u0651\u064A \u0627\u0644\u0631\u0627\u0645 \u0644\u0644\u0639\u0628\u0629", "Strong, frees memory for games",
+"\u0642\u0648\u064A\u060C \u064A\u0631\u064A\u0651\u062D \u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0644\u0644\u0639\u0628\u0629", "Strong, rests the processor",
+"\u064A\u0648\u0642\u0641 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0632\u0627\u064A\u062F\u0629", "Stops extra programs",
+"\u064A\u0641\u062A\u062D \u0642\u0648\u0629 \u0627\u0644\u0643\u0631\u062A \u0648\u0627\u0644\u0646\u062A", "Opens up the card and net",
+"\u0648\u064A\u0631\u0641\u0639 \u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629", "And raises the screen speed",
+"\u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629 \u0644\u0644\u062C\u0647\u0627\u0632", "Top speed for the PC",
+"\u0631\u062C\u0651\u0639", "Undo",
+"\u0647\u0630\u0627 \u0644\u0644\u0627\u0628\u062A\u0648\u0628 \u0628\u0633", "This is for laptops only",
+"\u062C\u0647\u0627\u0632\u0643 \u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0645\u0643\u062A\u0628\u064A\u060C \u0627\u062E\u062A\u0631 \u0648\u0627\u062D\u062F \u0645\u0646 \u0627\u0644\u0628\u0627\u0642\u064A", "Yours is a desktop, pick one of the others",
+"\u0647\u0630\u0627 \u0644\u0644\u062C\u0647\u0627\u0632 \u0627\u0644\u0642\u0648\u064A", "This is for strong PCs",
+"\u062C\u0647\u0627\u0632\u0643 \u0623\u0646\u0633\u0628 \u0644\u0647 \u00AB", "Better for your PC: \u00AB",
+"\u0634\u063A\u0651\u0644\u0647 \u0643\u0630\u0627", "Turn on anyway",
+"\u0646\u0636\u0628\u0637 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0644\u0639\u0627\u0628\u0643 \u0628\u0639\u062F\u061F", "Set your games too?",
+"\u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0648\u0631\u0648\u0643\u064A\u062A \u0644\u064A\u0642 \u0648\u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0639\u0644\u0649 \u0648\u0636\u0639 \u0627\u0644\u0628\u0637\u0627\u0637\u0633", "Fortnite, Rocket League and Roblox on potato mode",
+"\u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0648\u0631\u0648\u0643\u064A\u062A \u0644\u064A\u0642 \u0648\u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0639\u0644\u0649 \u0623\u062D\u0633\u0646 \u0634\u064A", "Fortnite, Rocket League and Roblox at their best",
+"\u0627\u0636\u0628\u0637\u0647\u0627", "Set them",
+" \u0648 ", " and ",
+"\u0645\u0627 \u0636\u0628\u0637\u0646\u0627 ", "Could not set ",
+"\u0645\u0641\u062A\u0648\u062D\u0629 \u0627\u0644\u062D\u064A\u0646. \u0633\u0643\u0651\u0631\u0647\u0627 \u0648\u0627\u0636\u0628\u0637\u0647\u0627 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "is open now. Close it and set it from Settings",
+"\u0643\u0645\u0651\u0644", "Continue",
+"\u0644\u0627", "No",
+"\u0646\u0641\u0633 \u062C\u0647\u0627\u0632\u0643", "Your PC",
+"\u0646\u0648\u0631\u062A", "Welcome",
+"\u0644\u0627 \u062A\u0646\u0633\u0649 \u0627\u0644\u0635\u0644\u0627\u0629 \u0639\u0644\u0649 \u0627\u0644\u0646\u0628\u064A", "Remember to pray upon the Prophet",
+"\u0633\u0648\u0651\u0647\u0627 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0646:", "Do it inside the game, from:",
+"\u0627\u0644\u0634\u0643\u0644", "Shape",
+"\u0627\u0644\u0644\u0648\u0646", "Colour",
+"\u0627\u0644\u062D\u062C\u0645", "Size",
+"\u0645\u0627 \u0637\u0644\u0639\u062A \u0641\u064A \u0627\u0644\u0644\u0639\u0628\u0629\u061F \u062E\u0644\u0647\u0627 Borderless \u0628\u062F\u0644 Fullscreen", "Not showing in the game? Use Borderless, not Fullscreen",
+"\u0641\u064A \u0631\u0648\u0628 \u0631\u0627\u0646\u060C \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0627\u0644\u0627\u0633\u0645 \u0647\u0648 Crosshair X. \u0647\u0630\u064A \u0645\u0648 \u0645\u0630\u0643\u0648\u0631\u0629", "In ROB RUN the one allowed by name is Crosshair X. This one is not mentioned",
+"\u0634\u064A\u0644\u0647\u0627 \u0645\u0646 \u0627\u0644\u0634\u0627\u0634\u0629", "Take it off the screen",
+"\u062D\u0637\u0647\u0627 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", "Put it on the screen",
+"\u0645\u0636\u0628\u0648\u0637\u0629", "All set",
+"\u0627\u0636\u0628\u0637\u0647\u0627 \u0644\u064A", "Set it for me",
+"\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0639\u0627\u062F\u064A", "Normal mode",
+"\u0648\u0636\u0639 \u0627\u0644\u0628\u0637\u0627\u0637\u0633", "Potato mode",
+"\u0631\u0648\u0628 \u0631\u0627\u0646 \u062A\u0645\u0646\u0639 \u062A\u063A\u064A\u064A\u0631 \u0645\u0644\u0641\u0627\u062A\u0647\u0627\u060C \u0641\u063A\u064A\u0651\u0631\u0647\u0627 \u0645\u0646 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629 \u0628\u0627\u0644\u062A\u0631\u062A\u064A\u0628", "ROB RUN forbids changing its files, so change these inside the game in order",
+"\u0627\u0641\u062A\u062D ", "Open ",
+" \u0645\u0631\u0629 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u062A\u0642\u062F\u0631 \u062A\u063A\u064A\u0651\u0631\u0647\u0627 \u0645\u0646 \u0647\u0646\u0627", " once first, then you can change it from here",
+"\u0627\u0636\u063A\u0637 \u0639\u0644\u0649 \u0627\u0644\u0633\u0647\u0645 \u0648\u063A\u064A\u0651\u0631 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647", "Press an arrow to change what you want",
+"\u0647\u0630\u064A \u0645\u0646 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629", "These are inside the game",
+"\u0631\u0648\u0628 \u0631\u0627\u0646 \u062A\u0645\u0646\u0639 \u062A\u063A\u064A\u064A\u0631 \u0645\u0644\u0641\u0627\u062A\u0647\u0627\u060C \u0641\u0645\u0627 \u0623\u0644\u0645\u0633\u0647\u0627", "ROB RUN forbids changing its files, so I leave them alone",
+"\u063A\u064A\u0651\u0631\u0647\u0627 \u0645\u0646 ", "Change it from ",
+"\u062A\u063A\u064A\u0651\u0631\u062A\u060C \u0648\u062A\u0634\u062A\u063A\u0644 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D ", "Changed, works when you open ",
+" \u0645\u0641\u062A\u0648\u062D\u0629", " is open",
+"\u0644\u0627\u0632\u0645 \u062A\u062A\u0633\u0643\u0651\u0631 \u0639\u0634\u0627\u0646 \u0623\u063A\u064A\u0651\u0631 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0647\u0627", "It has to close so I can change its settings",
+"\u0633\u0643\u0651\u0631\u0647\u0627 \u0648\u063A\u064A\u0651\u0631", "Close it and change",
+"\u0646\u0633\u0643\u0651\u0631 ", "Close ",
+"\u0633\u0643\u0651\u0631 ", "Close ",
+" \u0628\u0646\u0641\u0633\u0643", " yourself",
+"\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u0633\u0643\u0651\u0631\u0647\u0627\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629", "Could not close it. Close it, then press again",
+" \u0645\u0631\u0629 \u0623\u0648\u0644", " once first",
+"\u0645\u0627 \u0644\u0642\u064A\u062A \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0647\u0627 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632", "Its settings were not found on this PC",
+"\u0645\u0627 \u062A\u063A\u064A\u0651\u0631\u062A", "Not changed",
+"\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u063A\u064A\u0651\u0631 \u0625\u0639\u062F\u0627\u062F\u0627\u062A ", "Could not change the settings of ",
+"\u0631\u062C\u0639\u062A \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643 \u0645\u062B\u0644 \u0642\u0628\u0644", "Your settings are back as before",
+"\u0648\u0635\u0651\u0644 \u0627\u0644\u0634\u0627\u062D\u0646\u060C \u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u062A\u0628\u0637\u0623 \u0639\u0644\u0649 \u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0629", "Plug in the charger, games slow down on battery",
+"\u0627\u0644\u0631\u0627\u0645 ", "RAM ",
+" \u0642\u064A\u0642\u0627\u060C \u0648\u0631\u0648\u0628 \u0631\u0627\u0646 \u062A\u0628\u064A 12 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644", " GB, and ROB RUN wants at least 12",
+"\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u062F\u0627\u062E\u0644\u064A\u060C \u0644\u0627 \u062A\u062A\u0648\u0642\u0639 FPS \u0639\u0627\u0644\u064A", "Built-in graphics, do not expect high FPS",
+"\u0642\u0631\u0635 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0634\u0628\u0647 \u0645\u0644\u064A\u0627\u0646\u060C \u0641\u0636\u0651\u064A \u0645\u0633\u0627\u062D\u0629", "The Windows drive is almost full, free some space",
+"\u0634\u0627\u0634\u062A\u0643 \u0639\u0644\u0649 ", "Your screen is at ",
+"\u060C \u0648\u062A\u0642\u062F\u0631 \u062A\u0648\u0635\u0644 ", ", it can reach ",
+"\u0627\u0644\u0631\u0627\u0645 \u0645\u0644\u064A\u0627\u0646\u060C \u0633\u0643\u0651\u0631 \u0628\u0631\u0627\u0645\u062C", "Memory is full, close some programs",
+" \u0642\u064A\u0642\u0627\u060C \u0643\u0627\u0641\u064A \u0644\u0644\u0623\u0644\u0639\u0627\u0628", " GB, enough for games",
+"\u0625\u0630\u0627 \u0645\u0627 \u0636\u063A\u0637\u062A\u060C \u062A\u0631\u062C\u0639 \u0644\u062D\u0627\u0644\u0647\u0627 \u0628\u0639\u062F ", "If you do not press, it goes back by itself in ",
+"\u0634\u0627\u0634\u062A\u0643 \u062A\u0642\u062F\u0631 \u0623\u0633\u0631\u0639", "Your screen can go faster",
+"\u0627\u0644\u062D\u064A\u0646 ", "Now ",
+"\u0627\u0631\u0641\u0639\u0647\u0627", "Raise it",
+"\u0645\u0627 \u0636\u0628\u0637\u062A", "Did not work",
+"\u0634\u0627\u0634\u062A\u0643 \u0628\u0642\u062A \u0645\u062B\u0644 \u0642\u0628\u0644", "Your screen stayed as before",
+"\u062A\u0645\u0627\u0645", "Done",
+"\u062A\u0634\u0648\u0641 \u0627\u0644\u0634\u0627\u0634\u0629 \u0632\u064A\u0646\u061F", "Do you see the screen well?",
+"\u0625\u064A\u0647\u060C \u062E\u0644\u0651\u0647\u0627", "Yes, keep it",
+"\u0644\u0627\u060C \u0631\u062C\u0651\u0639\u0647\u0627", "No, go back",
+"\u0645\u0627 \u0644\u0642\u064A\u062A ", "Not found: ",
+"\u0646\u0632\u0651\u0644 \u0627\u0644\u0644\u0639\u0628\u0629 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0627\u0644\u0639\u0628", "Install the game first, then press Play",
+"\u0646\u0641\u062A\u062D ", "Opening ",
+"\u0646\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0648\u0646\u0641\u0636\u064A \u0627\u0644\u0631\u0627\u0645", "Closing the browser and freeing memory",
+"\u0646\u0633\u0643\u0651\u0631 \u0643\u0644 \u0628\u0631\u0646\u0627\u0645\u062C \u062B\u0642\u064A\u0644", "Closing every heavy program",
+"\u0646\u0648\u0642\u0641 \u0634\u063A\u0644 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0641\u064A \u0627\u0644\u062E\u0644\u0641\u064A\u0629", "Pausing Windows background work",
+"\u0644\u062D\u0638\u0629 \u0648\u062A\u0641\u062A\u062D \u0627\u0644\u0644\u0639\u0628\u0629", "One moment, the game is opening",
+"\u062A\u0623\u0643\u062F \u0625\u0646 \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u062C\u0647\u0627\u0632\u0643", "Make sure the game is on this PC",
+"\u0634\u063A\u0651\u0644 \u0627\u0644\u062A\u0648\u064A\u0643", "Turn on the tweak",
+"\u0634\u063A\u0627\u0644 \u0627\u0644\u062D\u064A\u0646", "On now",
+"\u0627\u0631\u0641\u0639 \u0627\u0644\u0634\u0627\u0634\u0629", "Raise the screen",
+"\u0634\u063A\u0651\u0644", "Turn on",
+"\u0646\u0631\u062C\u0651\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644", "Putting everything back as before",
+"\u0646\u0631\u0643\u0651\u0628 \u0627\u0644\u062A\u0648\u064A\u0643 \u0627\u0644\u062C\u062F\u064A\u062F", "Installing the new tweak",
+"\u0646\u0631\u0643\u0651\u0628 \u062A\u0648\u064A\u0643 ", "Installing tweak ",
+"\u0646\u0633\u0631\u0651\u0639 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631", "Speeding up the PC",
+"\u0627\u0636\u063A\u0637 Yes \u0648\u0627\u0633\u062A\u0646\u0649 \u062F\u0642\u064A\u0642\u0629 \u0623\u0648 \u062F\u0642\u064A\u0642\u062A\u064A\u0646", "Press Yes and wait a minute or two",
+"\u062A\u0648\u064A\u0643 ", "Tweak ",
+"\u0628\u0631\u0646\u0627\u0645\u062C \u0648\u0627\u062D\u062F", "one program",
+"\u0628\u0631\u0646\u0627\u0645\u062C\u064A\u0646", "two programs",
+" \u0628\u0631\u0627\u0645\u062C", " programs",
+" \u0628\u0631\u0646\u0627\u0645\u062C", " programs",
+"\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A", "Nothing changed",
+"\u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629 \u0648\u0627\u0636\u063A\u0637 Yes", "Try again and press Yes",
+"\u0645\u0627 \u0636\u0628\u0637", "Did not work",
+"\u0635\u0648\u0651\u0631 \u0627\u0644\u0634\u0627\u0634\u0629 \u0639\u0634\u0627\u0646 \u0646\u0635\u0644\u0651\u062D\u0647\u0627", "Take a photo of the screen so we can fix it",
+"\u0627\u0634\u062A\u063A\u0644 ", "Turned on: ",
+"\u0631\u062C\u0639 ", "Undone: ",
+"\u062A\u0645! \u062C\u0647\u0627\u0632\u0643 \u0639\u0644\u0649 \u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629", "Done! Your PC is at top speed",
+"\u062A\u0645! \u0631\u062C\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644", "Done! Everything is back as before",
+"\u062A\u0645! \u0627\u0644\u062A\u0648\u064A\u0643 \u0634\u063A\u0627\u0644", "Done! The tweak is on",
+"\u062A\u0645\u060C \u0628\u0633 ", "Done, but ",
+" \u0623\u0634\u064A\u0627\u0621 \u0645\u0627 \u0636\u0628\u0637\u062A", " things did not work",
+"\u0648\u0642\u0641\u0646\u0627 ", "We stopped ",
+"\u0644\u0627\u0632\u0645 \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644. \u0627\u062D\u0641\u0638 \u0634\u063A\u0644\u0643 \u0623\u0648\u0644", "A restart is needed. Save your work first",
+"\u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644", "Restart",
+"\u0628\u0639\u062F\u064A\u0646", "Later",
+"\u0645\u0642\u0637\u0648\u0639", "down",
+"\u0636\u0639\u064A\u0641", "weak",
+"\u0645\u0645\u062A\u0627\u0632", "great",
+"\u0623\u0636\u0641\u062A\u0647\u0627 \u0623\u0646\u062A", "Added by you",
+"\u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "Desktop",
+" \u0642\u064A\u0642\u0627", " GB",
+" \u0645\u064A\u0642\u0627", " MB",
+"\u0627\u0644\u0639\u0627\u0635\u0641\u0629", "Storm",
+"\u0623\u0632\u0631\u0642", "Blue",
+"\u0628\u0646\u0641\u0633\u062C\u064A", "Purple",
+"\u0623\u062D\u0645\u0631", "Red",
+"\u0623\u062E\u0636\u0631", "Green",
+"\u0630\u0647\u0628\u064A", "Gold",
+"\u0627\u0644\u0639\u062F\u0627\u062F", "Counter",
+"\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "FPS limit",
+"\u0627\u0644\u0634\u0627\u0634\u0629", "Screen",
+"\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "Mouse and keyboard",
+"\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "Shortcuts",
+"\u0627\u0644\u0646\u062A", "Internet",
+"\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "Menu look",
+"\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "Startup programs",
+"\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "Cleanup",
+"\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "Windows pages",
+"\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "Profile",
+"\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "PC board",
+"\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "Single tweaks",
+"\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "Profiles",
+"\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "Smart check",
+"\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "Mods",
+"\u0623\u0644\u0639\u0627\u0628\u064A", "My games",
+"\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "Undo and log",
+"\u0628\u062D\u062B", "Search",
+"\u0627\u0644\u0645\u0631\u0643\u0632", "Centre",
+"\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "Secret Lab",
+"\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F", "Mod details",
+"FPS \u0648\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A", "FPS, processor and card",
+"\u062B\u0628\u0651\u062A \u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u0639\u0628\u0629", "Hold the game's speed",
+"\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 Hz", "Screen speed in Hz",
+"\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u062A\u0633\u0627\u0631\u0639", "Speed and acceleration",
+"\u0623\u0632\u0631\u0627\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "Keyboard buttons",
+"\u0627\u0644\u0628\u0646\u0642 \u0648\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "Ping and net check",
+"\u0623\u0644\u0648\u0627\u0646 \u0648 RGB \u0648\u062D\u062C\u0645", "Colours, RGB and size",
+"\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "Open with Windows",
+"\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "Temporary files",
+"\u0635\u0648\u062A\u060C \u0646\u062A\u060C \u0637\u0627\u0642\u0629", "Sound, net, power",
+"\u0634\u064A\u0644\u0647 \u0645\u0646 \u0627\u0644\u0634\u0627\u0634\u0629", "Take it off the screen",
+"\u062D\u0637\u0647 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", "Put it on the screen",
+"\u0641\u0648\u0642 \u064A\u0645\u064A\u0646", "Top right",
+"\u0641\u0648\u0642 \u064A\u0633\u0627\u0631", "Top left",
+"\u062A\u062D\u062A \u064A\u0645\u064A\u0646", "Bottom right",
+"\u062A\u062D\u062A \u064A\u0633\u0627\u0631", "Bottom left",
+"\u0628\u062F\u0648\u0646 \u062D\u062F", "No limit",
+"\u0623\u0636\u0641 \u0644\u0639\u0628\u0629", "Add a game",
+"\u0634\u064A\u0644\u0647\u0627", "Remove",
+"\u0645\u062B\u0644 \u0645\u0627 \u0647\u0648", "As it is",
+"\u064A\u0634\u062A\u063A\u0644", "Turns on",
+"\u064A\u0646\u0637\u0641\u064A", "Turns off",
+"\u0645\u062B\u0644 \u0645\u0627 \u0647\u064A", "As it is",
+"\u062A\u0637\u0644\u0639", "Shows",
+"\u062A\u062E\u062A\u0641\u064A", "Hides",
+"\u064A\u062A\u0633\u0643\u0651\u0631", "Closes",
+"\u064A\u0628\u0642\u0649 \u0645\u0641\u062A\u0648\u062D", "Stays open",
+"\u0645\u062B\u0644\u0647\u0627", "As is",
+"\u0628\u062F\u0648\u0646", "None",
+"\u0637\u0627\u0641\u064A", "Off",
+"\u0647\u0627\u062F\u064A", "Calm",
+"\u0633\u0631\u064A\u0639", "Fast",
+"\u0639\u0627\u062F\u064A", "Normal",
+"\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0628\u0627\u0644\u062D\u062C\u0645 \u0627\u0644\u062C\u062F\u064A\u062F", "Open the menu at the new size",
+"\u0637\u0628\u0651\u0642 \u0627\u0644\u062D\u062C\u0645", "Apply size",
+"\u0627\u0636\u063A\u0637 \u0627\u0644\u0632\u0631 \u0627\u0644\u062D\u064A\u0646...", "Press the key now...",
+"\u0627\u062E\u062A\u0631 \u0632\u0631", "Choose a key",
+"\u0634\u064A\u0644\u0647", "Remove",
+"\u0637\u0641\u0651\u0647", "Turn off",
+"\u0634\u063A\u0651\u0644\u0647", "Turn on",
+"\u062A\u0645\u0627\u0645\u060C \u064A\u0628\u0627\u0646 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0639\u064A\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062C\u0647\u0627\u0632", "Done, you will see it after a restart",
+"\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u063A\u064A\u0651\u0631\u0647", "Could not change it",
+"\u0646\u0641\u062D\u0635...", "Checking...",
+"\u0627\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "Test net",
+"\u0627\u0645\u0633\u062D DNS", "Clear DNS",
+"\u0627\u0646\u0645\u0633\u062D DNS", "DNS cleared",
+"\u0644\u062D\u0638\u0629...", "One moment...",
+"\u0646\u0638\u0651\u0641", "Clean",
+"\u0641\u062D\u0635", "Check",
+"\u0646\u0646\u0638\u0651\u0641 ", "Clean ",
+"\u061F", "?",
+"\u0645\u0644\u0641\u0627\u062A \u0645\u0624\u0642\u062A\u0629 \u062A\u0631\u0643\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0627\u0645\u062C\u060C \u0648\u0645\u0627 \u062A\u0631\u062C\u0639 \u0628\u0639\u062F \u0627\u0644\u062D\u0630\u0641", "Temporary files left by programs. They do not come back",
+"\u0627\u0644\u0635\u0648\u062A", "Sound",
+"\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "Game Mode",
+"\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "Keyboard",
+"\u0628\u0644\u0648\u062A\u0648\u062B", "Bluetooth",
+"\u0627\u0644\u0645\u0627\u0648\u0633", "Mouse",
+"\u0627\u0644\u0637\u0627\u0642\u0629", "Power",
+"\u062A\u062D\u062F\u064A\u062B \u0648\u064A\u0646\u062F\u0648\u0632", "Windows Update",
+"\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A", "Did not open",
+"\u0627\u0644\u062A\u0627\u0644\u064A", "Next",
+"\u0627\u0644\u0633\u0627\u0628\u0642", "Previous",
+"\u062A\u063A\u064A\u0651\u0631\u060C \u0648\u064A\u0634\u062A\u063A\u0644 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D ", "Changed, works when you open ",
+" \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u063A\u064A\u0651\u0631\u0647\u0627", " first, then change it",
+"\u064A\u0637\u0644\u0639 \u0628\u0639\u062F \u0644\u062D\u0638\u0629\u060C \u0648\u064A\u0628\u0642\u0649 \u0641\u0648\u0642 \u0627\u0644\u0644\u0639\u0628\u0629", "Shows in a moment and stays over the game",
+"\u0637\u0644\u0639 \u0628\u062F\u0648\u0646 FPS\u060C \u0644\u0623\u0646 FPS \u064A\u0628\u064A \u062A\u0636\u063A\u0637 Yes", "Showing without FPS, because FPS needs you to press Yes",
+"\u0627\u062E\u062A\u0631 \u0627\u0644\u0644\u0639\u0628\u0629", "Choose the game",
+"\u0627\u0646\u0636\u0627\u0641\u062A", "Added",
+"\u0644\u0639\u0628\u062A\u0647\u0627 \u0642\u0628\u0644 \u0634\u0648\u064A", "Played just now",
+"\u0644\u0639\u0628\u062A\u0647\u0627 \u0627\u0644\u064A\u0648\u0645", "Played today",
+"\u0644\u0639\u0628\u062A\u0647\u0627 \u0623\u0645\u0633", "Played yesterday",
+"\u0644\u0639\u0628\u062A\u0647\u0627 \u0642\u0628\u0644 ", "Played ",
+" \u0623\u064A\u0627\u0645", " days ago",
+" \u064A\u0648\u0645", " days ago",
+"\u0627\u062E\u062A\u0631 F1 \u0625\u0644\u0649 F11\u060C \u0623\u0648 Ctrl \u0645\u0639 \u062D\u0631\u0641", "Choose F1 to F11, or Ctrl with a letter",
+"\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u0645\u0623\u062E\u0648\u0630\u060C \u0627\u062E\u062A\u0631 \u063A\u064A\u0631\u0647", "That key is taken, choose another",
+"\u062A\u0645\u0627\u0645\u060C \u0635\u0627\u0631 \u0634\u063A\u0627\u0644", "Done, it works now",
+"\u0627\u0644\u0645\u0639\u0627\u0644\u062C", "Processor",
+"\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "Graphics card",
+"\u0627\u0644\u0631\u0627\u0645", "RAM",
+"\u0627\u0644\u0642\u0631\u0635", "Drive",
+"\u0627\u0644\u0646\u0638\u0627\u0645", "Windows",
+"\u062A\u0646\u0638\u0651\u0641 ", "Cleaned ",
+"\u0648\u0634 \u064A\u0628\u064A\u0646", "What to show",
+"\u0627\u0644\u0645\u0643\u0627\u0646", "Place",
+"\u0645\u0627 \u0637\u0644\u0639 \u0641\u064A \u0627\u0644\u0644\u0639\u0628\u0629\u061F \u062E\u0644\u0647\u0627 Borderless \u0628\u062F\u0644 Fullscreen", "Not showing in the game? Use Borderless, not Fullscreen",
+"FPS \u064A\u0637\u0644\u0628 \u0645\u0646\u0643 Yes\u060C \u0644\u0623\u0646\u0647 \u064A\u0642\u0631\u0627 \u0645\u0646 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632. \u0645\u0627 \u064A\u062F\u062E\u0644 \u0641\u064A \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0644\u0639\u0628\u0629", "FPS asks you for Yes, because it reads from Windows. It never touches game files",
+"\u060C ", ", ",
+"\u0627\u0641\u062A\u062D\u0647\u0627 \u0645\u0631\u0629 \u0623\u0648\u0644", "Open it once first",
+"\u0627\u0644\u0628\u0627\u0642\u064A \u062A\u063A\u064A\u0651\u0631\u0647 \u0645\u0646 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629", "Change the rest inside the game",
+"\u0645\u0646 \u0635\u0641\u062D\u0629 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0623\u0648 \u0627\u0644\u062C\u0631\u0627\u0641\u064A\u0643\u0633", "In the screen or graphics settings",
+"\u062D\u0637 \u0627\u0644\u0631\u0642\u0645 \u0646\u0641\u0633 \u0633\u0631\u0639\u0629 \u0634\u0627\u0634\u062A\u0643: ", "Match your screen speed: ",
+"\u0645\u0627 \u0644\u0642\u064A\u062A \u0623\u0644\u0639\u0627\u0628. \u0627\u0636\u063A\u0637 \u00AB\u0623\u0636\u0641 \u0644\u0639\u0628\u0629\u00BB", "No games found. Press \u00ABAdd a game\u00BB",
+"\u0622\u062E\u0631 \u0644\u0639\u0628\u0629 \u0644\u0639\u0628\u062A\u0647\u0627 \u062A\u0637\u0644\u0639 \u0641\u0648\u0642", "The last game you played comes first",
+"\u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645", "Aim dot",
+"\u0627\u0644\u0645\u062A\u0635\u0641\u062D", "Browser",
+"\u0647\u0630\u0627 \u064A\u0635\u064A\u0631 \u0644\u062D\u0627\u0644\u0647 \u0643\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", "This happens by itself every time you open the game from the menu",
+"\u0623\u0636\u0648\u0627\u0621 RGB", "RGB lights",
+"\u0627\u0644\u0634\u0641\u0627\u0641\u064A\u0629", "See-through",
+"\u0627\u0636\u063A\u0637 \u00AB\u0637\u0628\u0651\u0642 \u0627\u0644\u062D\u062C\u0645\u00BB \u0648\u064A\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0646 \u062C\u062F\u064A\u062F", "Press \u00ABApply size\u00BB and the menu opens again",
+"RGB \u064A\u062F\u0648\u0631 \u0639\u0644\u0649 \u0623\u0637\u0631\u0627\u0641 \u0627\u0644\u0645\u0646\u064A\u0648", "RGB runs around the menu",
+"\u064A\u0637\u0644\u0651\u0639 \u0627\u0644\u0639\u062F\u0627\u062F \u0648\u064A\u062E\u0641\u064A\u0647", "Shows and hides the counter",
+"\u064A\u0637\u0644\u0651\u0639 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645 \u0648\u064A\u062E\u0641\u064A\u0647\u0627", "Shows and hides the aim dot",
+"\u064A\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648", "Opens the menu",
+"\u062A\u0634\u062A\u063A\u0644 \u0648\u0623\u0646\u062A \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629. \u0625\u0630\u0627 \u0637\u0641\u064A\u062A \u0627\u0644\u062C\u0647\u0627\u0632\u060C \u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0631\u0629", "They work inside the game. After a restart, open the menu once",
+"\u064A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "Opens with Windows",
+"\u062D\u0642 \u0627\u0644\u0646\u0638\u0627\u0645\u060C \u062E\u0644\u0647", "System item, leave it",
+"\u062D\u0642 \u0627\u0644\u0646\u0638\u0627\u0645\u060C \u0637\u0627\u0641\u064A", "System item, off",
+"\u0645\u0627 \u0641\u064A\u0647 \u0628\u0631\u0627\u0645\u062C \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "No programs open with Windows",
+"\u0637\u0641\u0651 \u0627\u0644\u0644\u064A \u0645\u0627 \u062A\u062D\u062A\u0627\u062C\u0647 \u0639\u0646\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644. \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0646\u0641\u0633\u0647 \u0645\u0627 \u064A\u0646\u062D\u0630\u0641", "Turn off what you do not need at startup. The program itself is not deleted",
+"\u0646\u062D\u0633\u0628...", "Counting...",
+"\u0646\u0638\u064A\u0641", "Clean",
+"\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "Temporary program files",
+"\u0641\u064A ", "In ",
+" \u0645\u0644\u0641 \u0645\u0624\u0642\u062A", " temporary files",
+"\u064A\u0645\u0633\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u0627\u0644\u0644\u064A \u0623\u0642\u062F\u0645 \u0645\u0646 \u064A\u0648\u0645\u064A\u0646 \u0628\u0633. \u0635\u0648\u0631\u0643 \u0648\u0623\u0644\u0639\u0627\u0628\u0643 \u0645\u0627 \u062A\u0646\u0644\u0645\u0633", "Only temporary files older than two days. Your photos and games are safe",
+"\u0627\u0636\u063A\u0637\u060C \u0648\u062A\u0641\u062A\u062D \u0644\u0643 \u0635\u0641\u062D\u0629 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0639\u0644\u0649 \u0637\u0648\u0644", "Press, and the Windows page opens",
+"\u0623\u0642\u0644 \u0645\u0646 \u0633\u0627\u0639\u0629", "Under an hour",
+" \u0633\u0627\u0639\u0629", " hours",
+" \u064A\u0648\u0645\u060C \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647", " days, restart it",
+"\u0627\u0644\u0628\u0646\u0642", "Ping",
+"\u0627\u0644\u0641\u0631\u0642", "Swing",
+"\u0627\u0644\u0636\u0627\u064A\u0639", "Lost",
+"\u0627\u0644\u062A\u062D\u0645\u064A\u0644", "Download",
+"\u0627\u0644\u0631\u0641\u0639", "Upload",
+"\u0645\u0627 \u0641\u064A\u0647 \u0646\u062A", "No internet",
+"\u0646\u062A\u0643 \u064A\u0642\u0637\u0651\u0639. \u062C\u0631\u0651\u0628 \u0633\u0644\u0643 \u0628\u062F\u0644 \u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A", "Your net is dropping. Try a cable instead of Wi-Fi",
+"\u0627\u0644\u062A\u062D\u0645\u064A\u0644 \u0648\u0627\u0644\u0631\u0641\u0639 \u0647\u0646\u0627 \u0627\u0644\u0644\u064A \u064A\u0635\u064A\u0631 \u0627\u0644\u062D\u064A\u0646\u060C \u0645\u0648 \u0623\u0642\u0635\u0649 \u0633\u0631\u0639\u0629 \u0646\u062A\u0643", "These are what is moving now, not your top speed",
+"\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628 Game Mode", "Game Mode",
+"\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u064A\u0642\u062F\u0651\u0645 \u0627\u0644\u0644\u0639\u0628\u0629 \u0639\u0644\u0649 \u063A\u064A\u0631\u0647\u0627", "Windows puts the game first",
+"\u0648\u0642\u0651\u0641 \u062A\u0633\u062C\u064A\u0644 Xbox", "Stop Xbox recording",
+"\u0645\u0627 \u064A\u0633\u062C\u0644 \u0628\u0627\u0644\u062E\u0641\u0627 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", "No hidden recording while you play",
+"\u0632\u0631 \u0627\u0644\u064A\u062F \u0645\u0627 \u064A\u0641\u062A\u062D Xbox", "Pad button does not open Xbox",
+"\u0639\u0634\u0627\u0646 \u0645\u0627 \u062A\u0637\u0644\u0639 \u0644\u0643 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", "So it does not pop up while you play",
+"\u0628\u062F\u0648\u0646 \u062D\u0631\u0643\u0627\u062A", "No animations",
+"\u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u062A\u0641\u062A\u062D \u0639\u0644\u0649 \u0637\u0648\u0644", "Windows open at once",
+"\u0628\u062F\u0648\u0646 \u0634\u0641\u0627\u0641\u064A\u0629", "No transparency",
+"\u064A\u062E\u0641\u0641 \u0639\u0644\u0649 \u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "Lighter on the graphics card",
+"\u0642\u0648\u0627\u0626\u0645 \u0623\u0633\u0631\u0639", "Faster menus",
+"\u0645\u0627 \u062A\u0633\u062A\u0646\u0649 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u062A\u0641\u062A\u062D", "No waiting for menus",
+"\u0648\u0642\u0651\u0641 \u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062E\u0644\u0641\u064A\u0629", "Stop background apps",
+"\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u0627 \u062A\u0634\u062A\u063A\u0644 \u0628\u0627\u0644\u062E\u0641\u0627", "Store apps do not run hidden",
+"\u0648\u0642\u0651\u0641 \u062A\u0633\u0627\u0631\u0639 \u0627\u0644\u0645\u0627\u0648\u0633", "Stop mouse acceleration",
+"\u0627\u0644\u0625\u064A\u0645 \u064A\u0635\u064A\u0631 \u062B\u0627\u0628\u062A", "Your aim stays steady",
+"\u0648\u0642\u0651\u0641 Sticky Keys", "Stop Sticky Keys",
+"Shift \u0645\u0627 \u064A\u0637\u0644\u0651\u0639 \u0644\u0643 \u0631\u0633\u0627\u0644\u0629", "Shift does not pop up a message",
+"\u0643\u064A\u0628\u0648\u0631\u062F \u0623\u0633\u0631\u0639", "Faster keyboard",
+"\u0627\u0644\u0632\u0631 \u064A\u062A\u0643\u0631\u0631 \u0628\u0633\u0631\u0639\u0629", "Keys repeat quickly",
+"\u0648\u0642\u0651\u0641 \u0631\u0642\u0645 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", "Stop the advertising ID",
+"\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0645\u0627 \u062A\u062A\u0628\u0639\u0643 \u0628\u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", "Apps do not track you for ads",
+"\u0628\u062F\u0648\u0646 \u0627\u0642\u062A\u0631\u0627\u062D\u0627\u062A", "No suggestions",
+"\u0628\u062F\u0648\u0646 \u0625\u0639\u0644\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "No ads in Windows",
+"\u0628\u062F\u0648\u0646 \u062A\u0646\u0632\u064A\u0644 \u0644\u062D\u0627\u0644\u0647", "No silent installs",
+"\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0645\u0627 \u064A\u0646\u0632\u0651\u0644 \u0628\u0631\u0627\u0645\u062C \u0645\u0646 \u0639\u0646\u062F\u0647", "Windows does not install apps by itself",
+"\u0628\u062F\u0648\u0646 \u062A\u062E\u0635\u064A\u0635", "No tailoring",
+"\u0628\u064A\u0627\u0646\u0627\u062A\u0643 \u0645\u0627 \u062A\u0646\u0633\u062A\u062E\u062F\u0645 \u0644\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", "Your data is not used for ads",
+"\u0644\u0627 \u064A\u062D\u0641\u0638 \u0648\u0634 \u062A\u0641\u062A\u062D", "Do not remember what you open",
+"\u0645\u0627 \u064A\u0633\u062C\u0644 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0644\u064A \u062A\u0641\u062A\u062D\u0647\u0627", "Does not record the programs you open",
+"\u0644\u0627 \u064A\u062A\u0639\u0644\u0645 \u0643\u062A\u0627\u0628\u062A\u0643", "Do not learn my typing",
+"\u0645\u0627 \u064A\u062C\u0645\u0639 \u0627\u0644\u0644\u064A \u062A\u0643\u062A\u0628\u0647", "Does not collect what you type",
+"\u0628\u064A\u0651\u0646 \u0646\u0648\u0639 \u0627\u0644\u0645\u0644\u0641", "Show file types",
+"\u062A\u0634\u0648\u0641 exe \u0648 png \u0648\u063A\u064A\u0631\u0647\u0627", "See exe, png and others",
+"\u0628\u064A\u0651\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u062E\u0641\u064A\u0629", "Show hidden files",
+"\u062A\u0637\u0644\u0639 \u0628\u0644\u0648\u0646 \u062E\u0641\u064A\u0641", "They show faded",
+"\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A \u062A\u0641\u062A\u062D \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643", "Folders open on This PC",
+"\u0628\u062F\u0644 Quick access", "Instead of Quick access",
+"\u0648\u064A\u0646\u062F\u0648\u0632 \u0623\u0633\u0648\u062F", "Dark Windows",
+"\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0648\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", "Apps and taskbar",
+"\u0634\u064A\u0644 \u0632\u0631 Task View", "Remove the Task View button",
+"\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645 \u0623\u0646\u0638\u0641", "A cleaner taskbar",
+"\u0628\u062D\u062B \u0635\u063A\u064A\u0631", "Small search",
+"\u0623\u064A\u0642\u0648\u0646\u0629 \u0628\u062F\u0644 \u0627\u0644\u0645\u0631\u0628\u0639 \u0627\u0644\u0643\u0628\u064A\u0631", "An icon instead of the big box",
+"\u0623\u064A\u0642\u0648\u0646\u0627\u062A \u0635\u063A\u064A\u0631\u0629", "Small icons",
+"\u0634\u0631\u064A\u0637 \u0645\u0647\u0627\u0645 \u0623\u0646\u062D\u0641", "A thinner taskbar",
+"\u0627\u0644\u062B\u0648\u0627\u0646\u064A \u0641\u064A \u0627\u0644\u0633\u0627\u0639\u0629", "Seconds in the clock",
+"\u064A\u0639\u0631\u0636\u0647\u0627 \u0628\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", "Shows them on the taskbar",
+"\u0648\u0642\u0651\u0641 \u0647\u0632 \u0627\u0644\u0646\u0627\u0641\u0630\u0629", "Stop window shaking",
+"\u0645\u0627 \u062A\u0646\u0632\u0644 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0644\u062D\u0627\u0644\u0647\u0627", "Windows do not minimise by themselves",
+"\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0623\u0633\u0631\u0639", "Faster startup programs",
+"\u0628\u062F\u0648\u0646 \u0627\u0646\u062A\u0638\u0627\u0631 \u0628\u0639\u062F \u0627\u0644\u062F\u062E\u0648\u0644", "No wait after signing in",
+"\u0625\u0637\u0641\u0627\u0621 \u0623\u0633\u0631\u0639", "Faster shutdown",
+"\u0645\u0627 \u064A\u0633\u062A\u0646\u0649 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u0645\u0639\u0644\u0642", "Does not wait for stuck programs",
+"\u0623\u0644\u0639\u0627\u0628", "Games",
+"\u0633\u0631\u0639\u0629", "Speed",
+"\u062E\u0635\u0648\u0635\u064A\u0629", "Privacy",
+"\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A", "Original Windows",
+"\u0639\u0644\u0649 \u0643\u064A\u0641\u0643", "Your own",
+"\u062A\u0637\u0628\u0651\u0642: ", "Applied: ",
+"\u0631\u062C\u0639: ", "Undone: ",
+"\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633: ", "Mouse speed: ",
+"\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "A copy of the settings was saved",
+"\u0631\u062C\u0639\u062A \u0646\u0633\u062E\u0629 ", "Copy restored ",
+"\u0645\u0627\u0648\u0633 \u0628\u0646\u0641\u0633\u062C\u064A \u0646\u064A\u0648\u0646", "Purple neon mouse",
+"\u0634\u0643\u0644 \u0645\u0627\u0648\u0633 \u0644\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "A mouse pointer for Windows",
+"\u0645\u0627\u0648\u0633 \u0646\u0627\u0631\u064A", "Fire mouse",
+"\u0645\u0627\u0648\u0633 \u062B\u0644\u062C\u064A", "Ice mouse",
+"\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u0639\u0627\u0635\u0641\u0629", "Storm wallpaper",
+"\u062E\u0644\u0641\u064A\u0629 \u0644\u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "A desktop wallpaper",
+"\u062E\u0644\u0641\u064A\u0629 \u0628\u0646\u0641\u0633\u062C\u064A\u0629", "Purple wallpaper",
+"\u0627\u0644\u0645\u0646\u064A\u0648", "Menu",
+"\u0625\u064A\u0645 \u0627\u0644\u0645\u062D\u062A\u0631\u0641", "Pro aim",
+"\u062A\u0642\u0627\u0637\u0639 \u0635\u063A\u064A\u0631 \u0623\u062E\u0636\u0631", "Small green cross",
+"\u0625\u064A\u0645 \u0627\u0644\u0642\u0644\u0628", "Heart aim",
+"\u0642\u0644\u0628 \u0648\u0631\u062F\u064A", "Pink heart",
+"\u0625\u064A\u0645 \u0627\u0644\u0646\u062C\u0645\u0629", "Star aim",
+"\u0646\u062C\u0645\u0629 \u0635\u0641\u0631\u0627\u0621", "Yellow star",
+"\u0645\u0627\u0628\u0627\u062A \u0627\u0644\u0644\u0627\u0639\u0628\u064A\u0646", "Player maps",
+"\u0635\u0641\u062D\u0629 Steam Workshop", "Steam Workshop page",
+"\u0644\u0628\u0633 \u0627\u0644\u0634\u062E\u0635\u064A\u0629", "Avatar clothes",
+"\u0635\u0641\u062D\u0629 \u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0627\u0644\u0631\u0633\u0645\u064A\u0629", "Official Roblox page",
+"\u0635\u0641\u062D\u0629 \u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0627\u0644\u0631\u0633\u0645\u064A\u0629", "Official Fortnite page",
+"\u062A\u0631\u0643\u0651\u0628 \u0645\u0648\u062F: ", "Mod installed: ",
+"\u0627\u0646\u0634\u0627\u0644 \u0645\u0648\u062F: ", "Mod removed: ",
+"\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Games",
+"\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "Tweaks",
+"\u0627\u0644\u0625\u064A\u0645", "Aim",
+"\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "Tools",
+"\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "Awards",
+"\u0622\u062E\u0631 \u0646\u0633\u062E\u0629  ", "Latest version  ",
+"\u0627\u0643\u062A\u0628 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647...", "Type what you want...",
+"\u0628\u062D\u062B \u0633\u0631\u064A\u0639", "Quick search",
+"\u062A\u0648\u064A\u0643", "Tweak",
+"\u0623\u062F\u0627\u0629", "Tool",
+"\u0627\u0644\u0645\u062E\u062A\u0628\u0631", "Lab",
+"\u0644\u0639\u0628\u0629", "Game",
+"\u0645\u0648\u062F", "Mod",
+"\u0635\u0641\u062D\u0629", "Page",
+"\u062A\u0648\u064A\u0643 \u062C\u0647\u0627\u0632", "PC tweak",
+"\u0627\u0644\u0643\u0644", "All",
+"\u0645\u0627\u0648\u0633 \u0648\u0643\u064A\u0628\u0648\u0631\u062F", "Mouse and keys",
+"\u0634\u0643\u0644 \u0648\u064A\u0646\u062F\u0648\u0632", "Windows look",
+"\u062A\u062C\u0631\u064A\u0628\u064A", "Trial",
+"\u0627\u0644\u0645\u0641\u0636\u0644\u0629", "Favourites",
+"\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644: ", "Back as before: ",
+"\u0645\u0627 \u0636\u0628\u0637: ", "Did not work: ",
+"\u062A\u062D\u062A\u0627\u062C ", "Needs the original ",
+" \u0627\u0644\u0623\u0635\u0644\u064A\u0629", " ",
+"\u0646\u0638\u0651\u0641 \u0627\u0644\u062C\u0647\u0627\u0632", "Clean the PC",
+"\u0641\u062D\u0635 \u0630\u0643\u064A", "Smart check",
+"\u062E\u0630 \u0646\u0633\u062E\u0629", "Take a copy",
+"\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629", "Copy saved",
+"\u0645\u0627 \u0636\u0628\u0637\u062A \u0627\u0644\u0646\u0633\u062E\u0629", "The copy did not work",
+"\u0631\u062C\u0651\u0639\u0647", "Undo",
+"\u0637\u0628\u0651\u0642", "Apply",
+"\u0631\u062C\u0651\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A", "Bring back original Windows",
+"\u0637\u0628\u0651\u0642 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "Apply profile",
+"\u0627\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u064A", "Check my PC",
+"\u0637\u0628\u0651\u0642 \u0627\u0644\u0645\u0642\u062A\u0631\u062D", "Apply suggestions",
+"\u062A\u0637\u0628\u0651\u0642 ", "Applied ",
+" \u062A\u0648\u064A\u0643. \u0648\u062A\u0631\u062C\u0651\u0639\u0647\u0627 \u0645\u0646 \u00AB\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643\u00BB", " tweaks. Undo them in \u00ABSingle tweaks\u00BB",
+"\u0627\u0641\u062A\u062D", "Open",
+"\u0627\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629", "Open the page",
+"\u0631\u0643\u0651\u0628\u0647", "Install",
+"\u0627\u0646\u0634\u0627\u0644\u060C \u0648\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644", "Removed, back as before",
+"\u062A\u0631\u0643\u0651\u0628: ", "Installed: ",
+"\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u0644\u062D\u064A\u0646", "Take a copy now",
+"\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643", "A copy of your settings was saved",
+"\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0648\u064A\u0646\u062F\u0648\u0632", "Windows restore point",
+"\u0631\u062C\u0651\u0639\u0647\u0627", "Restore",
+"\u0646\u0631\u062C\u0651\u0639 \u0647\u0630\u064A \u0627\u0644\u0646\u0633\u062E\u0629\u061F", "Restore this copy?",
+"\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0648\u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u0648\u0627\u0644\u0645\u0646\u064A\u0648 \u062A\u0631\u062C\u0639 \u0645\u062B\u0644 ", "Windows, games and menu settings go back to ",
+"\u0631\u062C\u0639\u062A \u0627\u0644\u0646\u0633\u062E\u0629", "Copy restored",
+" \u0623\u0648\u0644", " first",
+"\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633 \u0635\u0627\u0631\u062A ", "Mouse speed is now ",
+"\u0639\u0644\u0649 \u0637\u0648\u0644", "At once",
+"\u0628\u0637\u064A\u0621", "Slow",
+"\u0627\u0644\u062F\u0642\u0629 \u0648\u0627\u0644\u062D\u062C\u0645", "Resolution and size",
+"\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0627\u0644\u0644\u064A\u0644\u064A\u0629", "Night light",
+"\u0627\u0645\u0633\u062D", "Clear",
+"\u0627\u062E\u062A\u0631 \u0645\u0646 \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0623\u0648\u0644", "Choose some tweaks first",
+"\u0646\u0631\u062C\u0651\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A\u061F", "Bring back original Windows?",
+"\u0646\u0637\u0628\u0651\u0642 \u0628\u0631\u0648\u0641\u0627\u064A\u0644 ", "Apply profile ",
+"\u062A\u0631\u062C\u0639 \u062A\u0648\u064A\u0643\u0627\u062A \u00AB\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643\u00BB \u0628\u0633. \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0643\u0628\u064A\u0631\u0629 \u0645\u0646 \u0635\u0641\u062D\u062A\u0647\u0627", "Only the \u00ABSingle tweaks\u00BB go back. The big ones have their own page",
+" \u062A\u0648\u064A\u0643\u060C \u0648\u062A\u0631\u062C\u0639 \u0645\u062A\u0649 \u0645\u0627 \u062A\u0628\u064A", " tweaks, undo any time",
+"\u0628\u0631\u0648\u0641\u0627\u064A\u0644: ", "Profile: ",
+"\u062A\u0645. \u0628\u0639\u0636\u0647\u0627 \u064A\u0643\u0645\u0644 \u0628\u0639\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0634\u063A\u064A\u0644", "Done. Some finish after a restart",
+" \u0645\u0627 \u0636\u0628\u0637\u062A", " did not work",
+"\u062C\u0647\u0627\u0632\u0643: ", "Your PC: ",
+"\u060C \u0648\u062A\u0648\u064A\u0643\u0647 \u0634\u063A\u0627\u0644", ", and its tweak is on",
+"\u060C \u0648\u062A\u0648\u064A\u0643\u0647 \u0645\u0627 \u0627\u0634\u062A\u063A\u0644", ", and its tweak is not on",
+" \u0648\u062A\u0642\u062F\u0631 ", " and can do ",
+"\u0627\u0644\u0642\u0631\u0635 \u0634\u0628\u0647 \u0645\u0644\u064A\u0627\u0646", "The drive is almost full",
+"\u0639\u0646\u062F\u0643 ", "You have ",
+" \u0645\u0644\u0641\u0627\u062A \u0645\u0624\u0642\u062A\u0629", " of temporary files",
+" \u0628\u0631\u0627\u0645\u062C \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", " programs open with Windows",
+"\u0643\u0644 \u0634\u064A \u0645\u0636\u0628\u0648\u0637", "Everything is set",
+"\u0646\u0633\u0648\u064A \u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639", "Making a restore point",
+"\u0627\u0636\u063A\u0637 Yes \u0648\u0627\u0633\u062A\u0646\u0649 \u062F\u0642\u064A\u0642\u0629", "Press Yes and wait a minute",
+"\u062A\u0645! \u0627\u0644\u0646\u0642\u0637\u0629 \u062C\u0627\u0647\u0632\u0629", "Done! The point is ready",
+"\u062A\u0631\u062C\u0639 \u0644\u0647\u0627 \u0645\u0646 System Restore", "Go back to it from System Restore",
+"\u0645\u0627 \u0627\u0646\u0639\u0645\u0644\u062A \u0627\u0644\u0646\u0642\u0637\u0629", "The point was not made",
+"\u064A\u0645\u0643\u0646 \u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0646\u0638\u0627\u0645 \u0645\u0637\u0641\u064A\u0629\u060C \u0623\u0648 \u0633\u0648\u064A\u062A \u0648\u062D\u062F\u0629 \u0627\u0644\u064A\u0648\u0645", "System protection may be off, or you made one today",
+"\u0627\u0641\u062A\u062D \u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0646\u0638\u0627\u0645", "Open system protection",
+"\u0646\u0641\u062D\u0635 \u0646\u062A\u0643...", "Checking your net...",
+"\u0646\u0648\u0639 \u0627\u0644\u0646\u062A", "Connection",
+"\u0648\u0627\u064A \u0641\u0627\u064A", "Wi-Fi",
+"\u0633\u0644\u0643", "Cable",
+"\u0627\u0644\u0631\u0627\u0648\u062A\u0631", "Router",
+"\u0645\u0627 \u064A\u0631\u062F", "No answer",
+"\u060C \u0636\u0627\u0639 ", ", lost ",
+" \u0645\u0646 5", " of 5",
+"\u0645\u0627 \u064A\u0634\u062A\u063A\u0644", "Not working",
+"\u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0634\u063A\u0627\u0644 \u0628\u0633 \u0627\u0644\u0646\u062A \u0645\u0642\u0637\u0648\u0639. \u0643\u0644\u0651\u0645 \u0634\u0631\u0643\u0629 \u0627\u0644\u0646\u062A", "The router works but the internet is down. Call your provider",
+"\u0645\u0627 \u0641\u064A\u0647 \u0646\u062A. \u0634\u064A\u0643 \u0639\u0644\u0649 \u0627\u0644\u0633\u0644\u0643 \u0623\u0648 \u0627\u0644\u0631\u0627\u0648\u062A\u0631", "No internet. Check the cable or router",
+"\u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0645\u0646 DNS. \u062C\u0631\u0651\u0628 \u00AB\u0627\u0645\u0633\u062D DNS\u00BB", "The problem is DNS. Try \u00ABClear DNS\u00BB",
+"\u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A \u0639\u0646\u062F\u0643 \u0628\u0637\u064A\u0621. \u0642\u0631\u0651\u0628 \u0645\u0646 \u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0623\u0648 \u062D\u0637 \u0633\u0644\u0643", "Your Wi-Fi is slow. Move closer or use a cable",
+"\u0641\u064A\u0647 \u062A\u0642\u0637\u064A\u0639 \u0645\u0646 \u0634\u0631\u0643\u0629 \u0627\u0644\u0646\u062A", "Your provider's line is dropping",
+"\u0646\u062A\u0643 \u0633\u0644\u064A\u0645", "Your net is healthy",
+"\u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0638\u0627\u0645", "System state",
+"\u0634\u063A\u0627\u0644 \u0645\u0646", "Running for",
+"\u0622\u062E\u0631 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A", "Latest changes",
+"\u0627\u0644\u0623\u0632\u0631\u0627\u0631 \u062A\u062D\u062A \u062A\u0634\u062A\u063A\u0644 \u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629", "The buttons below work with one press",
+"\u0645\u0637\u0628\u0651\u0642", "Applied",
+"\u0643\u0644 \u062A\u0648\u064A\u0643 \u0644\u062D\u0627\u0644\u0647\u060C \u0648\u0645\u0627 \u064A\u062D\u062A\u0627\u062C Yes. \u0648\u064A\u0631\u062C\u0639 \u0645\u062A\u0649 \u0645\u0627 \u062A\u0628\u064A", "One tweak at a time, no Yes needed. Undo any time",
+"\u0648\u064A\u0646\u062F\u0648\u0632\u0643 \u0639\u0644\u0649 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0647 \u0627\u0644\u0623\u0635\u0644\u064A\u0629", "Your Windows is on its original settings",
+" \u062A\u0648\u064A\u0643 \u0645\u0637\u0628\u0651\u0642", " tweaks applied",
+"\u0647\u0630\u0627 \u064A\u0631\u062C\u0651\u0639\u0647\u0627 \u0643\u0644\u0647\u0627 \u0645\u062B\u0644 \u0645\u0627 \u0643\u0627\u0646\u062A", "This puts them all back as they were",
+"\u0627\u062E\u062A\u0631 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647 \u0628\u0627\u0644\u0623\u062E\u0636\u0631\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0637\u0628\u0651\u0642", "Pick what you want in green, then apply",
+"\u0646\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u0643...", "Checking your PC...",
+"\u0646\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u0643 \u0648\u0646\u0642\u062A\u0631\u062D \u0639\u0644\u064A\u0643", "We check your PC and suggest",
+"\u0645\u0627 \u064A\u063A\u064A\u0651\u0631 \u0634\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0636\u063A\u0637\u062A", "Nothing changes unless you press",
+"\u0645\u0631\u0643\u0651\u0628", "Installed",
+"\u0631\u0633\u0645\u064A", "Official",
+"\u0645\u062A\u0648\u0627\u0641\u0642", "Fits",
+"\u0627\u0636\u063A\u0637 \u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0648\u062F \u0648\u062A\u0634\u0648\u0641 \u0643\u0644 \u062A\u0641\u0627\u0635\u064A\u0644\u0647", "Press a mod's picture to see all its details",
+"\u0646\u0633\u062E\u0643 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629", "Your saved copies",
+"\u0633\u062C\u0644 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A", "Change log",
+"\u0645\u0627 \u0639\u0646\u062F\u0643 \u0646\u0633\u062E \u0644\u0644\u062D\u064A\u0646", "No copies yet",
+"\u0627\u0644\u0646\u0633\u062E\u0629 \u0641\u064A\u0647\u0627 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0644\u064A \u064A\u063A\u064A\u0651\u0631\u0647\u0627 \u0627\u0644\u0645\u0646\u064A\u0648\u060C \u0648\u0623\u0644\u0639\u0627\u0628\u0643\u060C \u0648\u0627\u0644\u0645\u0646\u064A\u0648", "A copy holds the Windows settings the menu changes, your games and the menu",
+"\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633", "Mouse speed",
+"\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F: \u0643\u0645 \u064A\u0633\u062A\u0646\u0649 \u0642\u0628\u0644 \u0645\u0627 \u064A\u0643\u0631\u0631 \u0627\u0644\u0632\u0631", "Keyboard: wait before a key repeats",
+"\u0633\u0631\u0639\u0629 10 \u0647\u064A \u0627\u0644\u0639\u0627\u062F\u064A\u0629\u060C \u0648\u0623\u062F\u0642 \u0634\u064A \u0644\u0644\u0625\u064A\u0645", "10 is the normal speed, and the most exact for aiming",
+"\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629", "Screen speed",
+"\u0625\u0630\u0627 \u0645\u0627 \u0637\u0644\u0639\u062A \u0627\u0644\u0635\u0648\u0631\u0629\u060C \u062A\u0631\u062C\u0639 \u0644\u062D\u0627\u0644\u0647\u0627 \u0628\u0639\u062F 15 \u062B\u0627\u0646\u064A\u0629", "If there is no picture, it goes back by itself after 15 seconds",
+"\u0627\u0643\u062A\u0628 \u0627\u0633\u0645 \u0644\u0639\u0628\u0629 \u0623\u0648 \u062A\u0648\u064A\u0643 \u0623\u0648 \u0645\u0648\u062F", "Type the name of a game, tweak or mod",
+"\u0645\u0627 \u0644\u0642\u064A\u062A \u0634\u064A", "Nothing found",
+"\u064A\u0628\u062D\u062B \u0641\u064A \u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u0648\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0648\u0627\u0644\u0645\u0648\u062F\u0627\u062A \u0648\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "Searches games, tweaks, mods and tools",
+"\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", "Nothing changed yet",
+"\u0627\u0644\u0635\u062D\u0629", "Health",
+"\u0648\u064A\u0646\u062F\u0648\u0632", "Windows",
+"\u0627\u0644\u0642\u0637\u0639", "Hardware",
+"\u0627\u0644\u062D\u0645\u0627\u064A\u0629", "Security",
+"\u0627\u0644\u0645\u0637\u0648\u0631", "Developer",
+"\u0643\u0644 \u0634\u064A \u062A\u0645\u0627\u0645\u060C \u0645\u0627 \u0644\u0642\u064A\u062A \u0645\u0634\u0627\u0643\u0644", "All good, no problems found",
+"\u0645\u0627 \u0641\u064A\u0647 \u0634\u064A \u0647\u0646\u0627", "Nothing here",
+"\u0648\u0642\u0641\u062A \u0628\u0639\u062F 25 \u062B\u0627\u0646\u064A\u0629\u060C \u0648\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u0646\u0627\u0642\u0635\u0629", "Stopped after 25 seconds, numbers are partial",
+"\u0645\u0627 \u0631\u062F", "No answer",
+"DNS \u064A\u0633\u0631\u0651\u0639 \u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0627\u062A\u060C \u0648\u0645\u0627 \u064A\u063A\u064A\u0651\u0631 \u0628\u0646\u0642 \u0627\u0644\u0644\u0639\u0628\u0629", "DNS speeds up opening pages, it does not change game ping",
+"\u0627\u0644\u0646\u062A \u0645\u0642\u0637\u0648\u0639", "Internet is down",
+"\u0627\u0644\u0645\u062A\u0648\u0633\u0637", "Average",
+"\u0627\u0644\u0623\u0642\u0644 \u0648\u0627\u0644\u0623\u0639\u0644\u0649", "Lowest and highest",
+"\u0627\u0644\u0627\u0647\u062A\u0632\u0627\u0632 Jitter", "Jitter",
+"\u0646\u062A\u0643 \u064A\u0642\u0637\u0651\u0639. \u062C\u0631\u0651\u0628 \u0633\u0644\u0643", "Your net is dropping. Try a cable",
+"\u0646\u062A\u0643 \u062B\u0627\u0628\u062A", "Your net is steady",
+"\u064A\u0631\u062F   ", "Answers   ",
+"\u0644\u0647\u0627 \u062A\u062D\u062F\u064A\u062B \u0623\u0648 \u062A\u0646\u0632\u064A\u0644 \u0646\u0627\u0642\u0635", "Has an update or an unfinished download",
+"\u0645\u062D\u062F\u0651\u062B\u0629", "Up to date",
+"\u0645\u0627 \u0644\u0642\u064A\u062A \u0623\u0644\u0639\u0627\u0628", "No games found",
+" \u062F\u0642\u064A\u0642\u0629", " min",
+" \u0633\u0627\u0639\u0629 \u0648 ", " h ",
+"\u0627\u0644\u0639\u0628 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u064A\u062D\u0633\u0628 \u0644\u0643 \u0627\u0644\u0648\u0642\u062A", "Play from the menu and it counts your time",
+"\u0643\u0644 \u0627\u0644\u0644\u0639\u0628", "All playtime",
+"\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627", "Save a copy of it",
+"\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629", "Saved copies",
+"\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u062C\u0644\u062F", "Open the folder",
+"\u0635\u0648\u0631 \u0627\u0644\u0634\u0627\u0634\u0629", "Screenshots",
+"\u0635\u0648\u0631 \u0631\u0648\u0628\u0644\u0648\u0643\u0633", "Roblox pictures",
+"\u0645\u0642\u0627\u0637\u0639 Xbox", "Xbox clips",
+"\u0645\u0642\u0627\u0637\u0639 NVIDIA", "NVIDIA clips",
+"\u0635\u0648\u0631 Steam", "Steam pictures",
+" \u0645\u0644\u0641", " files",
+"\u062E\u0644\u0651\u0647\u0627\u060C \u062A\u062E\u0644\u064A \u0627\u0644\u0644\u0639\u0628\u0629 \u062A\u0641\u062A\u062D \u0623\u0633\u0631\u0639 \u0648\u0645\u0627 \u062A\u0642\u0637\u0651\u0639", "Keep it, it helps games open faster and stutter less",
+"   \u0645\u062A\u0648\u0627\u0641\u0642", "   fits",
+"   \u0645\u0648 \u0644\u062C\u0647\u0627\u0632\u0643", "   not for your PC",
+"   \u064A\u0631\u062C\u0639", "   undo",
+"\u062C\u0647\u0627\u0632\u0643", "Your PC",
+"\u0646\u0633\u062E\u0629 15", "Version 15",
+"\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "Centre, Secret Lab, translation, the menu stays while you play",
+"\u0646\u0633\u062E\u0629 13", "Version 13",
+"\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "Side list, profiles, mods, counter",
+"\u0646\u0633\u062E\u0629 12", "Version 12",
+"18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "18 aim dots and tweaks per PC",
+"\u0646\u0633\u062E\u0629 11", "Version 11",
+"\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "Update button",
+"\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "Preview versions",
+"\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "They come from the Update button below, after we test them",
+"\u0623\u0648\u0644 \u062E\u0637\u0648\u0629", "First step",
+"\u0637\u0628\u0651\u0642 \u0623\u064A \u062A\u0648\u064A\u0643", "Apply any tweak",
+"\u062A\u0637\u0628\u0651\u0642", "Applied",
+"\u0635\u0627\u062D\u0628 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "Profile owner",
+"\u0637\u0628\u0651\u0642 \u0628\u0631\u0648\u0641\u0627\u064A\u0644 \u0643\u0627\u0645\u0644", "Apply a full profile",
+"\u0627\u0644\u062D\u0630\u0631", "Careful",
+"\u062E\u0630 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643", "Take a copy of your settings",
+"\u0627\u0644\u0645\u0648\u062F\u0631", "Modder",
+"\u0631\u0643\u0651\u0628 \u0645\u0648\u062F", "Install a mod",
+"\u062A\u0631\u0643\u0651\u0628 \u0645\u0648\u062F", "Mod installed",
+"\u0644\u0627\u0639\u0628", "Player",
+"\u0627\u0644\u0639\u0628 \u0644\u0639\u0628\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", "Play a game from the menu",
+"\u0645\u062F\u0645\u0646", "Addict",
+"\u0627\u0644\u0639\u0628 10 \u0645\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", "Play 10 times from the menu",
+"\u0627\u0644\u0642\u0646\u0627\u0635", "Sniper",
+"\u062D\u0637 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", "Put an aim dot on the screen",
+"\u0627\u0644\u0645\u0631\u0627\u0642\u0628", "Watcher",
+"\u0634\u063A\u0651\u0644 \u0627\u0644\u0639\u062F\u0627\u062F", "Turn on the counter",
+"\u062D\u0637 \u0632\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "Set a keyboard key",
+"\u0627\u0644\u0639\u0627\u0644\u0645", "Scientist",
+"\u0633\u0648\u0651 \u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621", "Run a speed test",
+"\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621", "Speed test",
+"\u0627\u0644\u0645\u0628\u0631\u0645\u062C", "Programmer",
+"\u0634\u063A\u0651\u0644 \u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", "Run a sequence",
+"\u0633\u0644\u0633\u0644\u0629", "Sequence",
+"\u0627\u0644\u062E\u0628\u064A\u0631", "Expert",
+"\u0633\u0648\u0651 25 \u062A\u0639\u062F\u064A\u0644", "Make 25 changes",
+"\u062A\u0645", "Done",
+"\u0645\u0633\u062A\u0648\u0627\u0643", "Your level",
+"\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0634\u063A\u0627\u0644\u0629", "Running programs",
+"\u0627\u0644\u0631\u0627\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645 MB", "Memory used MB",
+"\u0627\u0644\u0642\u0631\u0635 \u0627\u0644\u0641\u0627\u0636\u064A MB", "Free drive MB",
+"\u062E\u0630 \u0627\u0644\u0642\u064A\u0627\u0633 \u0642\u0628\u0644 \u0627\u0644\u062A\u0648\u064A\u0643", "Measure before the tweak",
+"\u062E\u0630 \u0642\u064A\u0627\u0633 \u062C\u062F\u064A\u062F", "Measure again",
+"\u0642\u0628\u0644 ", "before ",
+"   \u0627\u0644\u062D\u064A\u0646 ", "   now ",
+"\u0639\u0634\u0627\u0646 \u064A\u0643\u0648\u0646 \u0639\u0627\u062F\u0644\u060C \u0642\u0633 \u0628\u0639\u062F \u0645\u0627 \u062A\u0639\u064A\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062C\u0647\u0627\u0632", "To be fair, measure after a restart",
+"\u0627\u0644\u0645\u0639\u0627\u0644\u062C\u060C \u0646\u0648\u0627\u0629 \u0648\u062D\u062F\u0629", "Processor, one core",
+"\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0643\u0644\u0647", "Whole processor",
+"\u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0635", "Writing to the drive",
+"   \u0622\u062E\u0631 \u0645\u0631\u0629 ", "   last time ",
+"\u0642\u0627\u0631\u0646 \u062C\u0647\u0627\u0632\u0643 \u0628\u0646\u0641\u0633\u0647 \u0642\u0628\u0644 \u0648\u0628\u0639\u062F. \u0645\u0648 \u0645\u062B\u0644 \u0623\u0631\u0642\u0627\u0645 \u0627\u0644\u0645\u0648\u0627\u0642\u0639", "Compare your PC with itself, before and after. Not like website scores",
+"\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629", "Take a backup copy",
+"\u0646\u0638\u0651\u0641 \u0627\u0644\u0645\u0624\u0642\u062A", "Clean temporary files",
+"\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D", "Close the browser",
+"\u0634\u063A\u0651\u0644 \u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "Turn on Game Mode",
+"\u0637\u0644\u0651\u0639 \u0627\u0644\u0639\u062F\u0627\u062F", "Show the counter",
+"\u0627\u062E\u0641\u0650 \u0627\u0644\u0639\u062F\u0627\u062F", "Hide the counter",
+"\u0637\u0644\u0651\u0639 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645", "Show the aim dot",
+"\u0627\u062E\u0641\u0650 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645", "Hide the aim dot",
+"\u0627\u062E\u062A\u0631 \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647\u0627", "Choose the commands you want",
+"\u0634\u063A\u0651\u0644 ", "Run ",
+" \u0623\u0648\u0627\u0645\u0631 \u0628\u0636\u063A\u0637\u0629", " commands with one press",
+"\u0631\u0642\u0645 ", "Number ",
+"\u0645\u062C\u0644\u062F \u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A", "Plugins folder",
+"\u062D\u0637 \u0645\u0644\u0641 txt \u0647\u0646\u0627", "Put a txt file here",
+" \u0623\u0648\u0627\u0645\u0631", " commands",
+"\u0627\u0644\u0625\u0636\u0627\u0641\u0629 \u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u0631\u0648\u0627\u0628\u0637 \u0628\u0633\u060C \u0645\u0627 \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0627\u0645\u062C", "A plugin is menu commands and links only, it never runs programs",
+"\u0634\u0648\u0641 \u0627\u0644\u062D\u0644", "See the fix",
+"\u062A\u0639\u0631\u064A\u0641\u0627\u062A", "Drivers",
+"\u0643\u0631\u062A", "Card",
+"\u0637\u0641\u0651 \u0627\u0644\u0644\u064A \u0645\u0627 \u062A\u062D\u062A\u0627\u062C\u0647", "Turn off what you do not need",
+"\u0645\u0627 \u0639\u0646\u062F\u0643 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629", "You have no backup copy",
+"\u062E\u0630 \u0648\u062D\u062F\u0629 \u0642\u0628\u0644 \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "Take one before tweaking",
+"\u062C\u0647\u0627\u0632\u0643 \u062A\u0645\u0627\u0645\u060C \u0645\u0627 \u0641\u064A\u0647 \u0634\u064A \u064A\u062D\u062A\u0627\u062C \u062D\u0644", "Your PC is fine, nothing to fix",
+"\u0648\u0634 \u064A\u0633\u0648\u064A \u0643\u0644 \u062A\u0648\u064A\u0643\u061F", "What does each tweak do?",
+"\u0644\u064A\u0634 \u0646\u062A\u064A \u064A\u0642\u0637\u0651\u0639\u061F", "Why does my net drop?",
+"\u0644\u064A\u0634 \u062C\u0647\u0627\u0632\u064A \u064A\u0637\u0641\u064A\u061F", "Why does my PC turn off?",
+"\u0647\u0630\u064A \u0644\u0644\u062A\u062C\u0631\u0628\u0629. \u0643\u0644\u0647\u0627 \u062A\u0631\u062C\u0639", "These are trials. All can be undone",
+"\u0622\u062E\u0631 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", "Latest menu copy",
+"\u0645\u0627 \u0641\u064A\u0647", "None",
+"\u0623\u0646\u0635\u062D\u0643 \u062A\u0627\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u0644\u062D\u064A\u0646", "I suggest taking a copy now",
+"\u0646\u0633\u062E\u062A\u0643 \u062C\u062F\u064A\u062F\u0629\u060C \u0645\u0627 \u062A\u062D\u062A\u0627\u062C", "Your copy is recent, no need",
+"\u0627\u0644\u0631\u062C\u0648\u0639 \u0644\u0646\u0642\u0637\u0629 \u0648\u064A\u0646\u062F\u0648\u0632", "Go back to a Windows point",
+"\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0646\u0642\u0627\u0637 \u0627\u0644\u0627\u0633\u062A\u0631\u062C\u0627\u0639", "Restore point settings",
+"\u0627\u0642\u062A\u0631\u0627\u062D \u0627\u0644\u0631\u062C\u0648\u0639", "Restore advice",
+"\u0645\u062A\u0649 \u062A\u0627\u062E\u0630 \u0646\u0633\u062E\u0629", "When to take a copy",
+"\u0648\u0634 \u0645\u0627\u0643\u0644 \u0627\u0644\u0642\u0631\u0635", "What fills the drive",
+"\u0623\u0643\u0628\u0631 \u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A", "The biggest folders",
+"\u0623\u062F\u0648\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632", "Windows tools",
+"\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062E\u0641\u064A\u0629", "All the hidden tools",
+"\u0645\u062F\u064A\u0631 \u0627\u0644\u0623\u062C\u0647\u0632\u0629", "Device Manager",
+"\u0625\u062F\u0627\u0631\u0629 \u0627\u0644\u0623\u0642\u0631\u0627\u0635", "Disk Management",
+"\u0639\u0627\u0631\u0636 \u0627\u0644\u0623\u062D\u062F\u0627\u062B", "Event Viewer",
+"\u0627\u0644\u062E\u062F\u0645\u0627\u062A", "Services",
+"\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u062C\u062F\u0648\u0644\u0629", "Scheduled tasks",
+"\u0645\u0632\u0627\u064A\u0627 \u0648\u064A\u0646\u062F\u0648\u0632", "Windows features",
+"\u0645\u062D\u0631\u0631 \u0627\u0644\u0631\u064A\u062C\u0633\u062A\u0631\u064A", "Registry Editor",
+"\u0633\u064A\u0627\u0633\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632 (Pro \u0628\u0633)", "Windows policies (Pro only)",
+"\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", "Firewall",
+"\u0627\u0644\u0634\u0647\u0627\u062F\u0627\u062A", "Certificates",
+"\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645", "System information",
+"\u0645\u062F\u064A\u0631 \u0627\u0644\u0645\u0647\u0627\u0645", "Task Manager",
+"\u062A\u0646\u0638\u064A\u0641 \u0627\u0644\u0642\u0631\u0635", "Disk Cleanup",
+"\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0627\u0644\u0646\u0638\u0627\u0645", "System Restore",
+"\u0627\u0644\u064A\u062F \u0648\u0627\u0644\u0643\u0646\u062A\u0631\u0648\u0644\u0631", "Controller",
+"\u0641\u062D\u0635 \u0627\u0644\u0631\u0627\u0645", "Memory test",
+"\u0641\u062D\u0635 DirectX", "DirectX check",
+"\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "Settings pages",
+"\u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629", "With one press",
+"\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A\u0629", "Default apps",
+"\u0627\u0644\u062A\u0637\u0628\u064A\u0642\u0627\u062A", "Apps",
+"\u0627\u0644\u0644\u063A\u0627\u062A", "Languages",
+"\u0627\u0644\u062E\u0637\u0648\u0637", "Fonts",
+"\u0627\u0644\u0625\u0634\u0639\u0627\u0631\u0627\u062A", "Notifications",
+"\u0627\u0644\u062B\u064A\u0645\u0627\u062A", "Themes",
+"\u0627\u0644\u0623\u0644\u0648\u0627\u0646", "Colours",
+"\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645", "Taskbar",
+"\u0642\u0627\u0626\u0645\u0629 \u0627\u0628\u062F\u0623", "Start menu",
+"\u0627\u0644\u062A\u062E\u0632\u064A\u0646", "Storage",
+"\u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629", "Privacy",
+"\u0627\u0633\u062A\u0643\u0634\u0627\u0641 \u0627\u0644\u0645\u0634\u0627\u0643\u0644", "Troubleshoot",
+"\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0634\u0643\u0644 \u0648\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A", "Look and folder tweaks",
+"\u0644\u0648\u062D\u0629 \u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629", "Privacy board",
+"\u0637\u0641\u0651 \u0627\u0644\u062A\u062A\u0628\u0639", "Turn off tracking",
+"\u0633\u0628\u0627\u0642 DNS", "DNS race",
+"\u0645\u064A\u0646 \u0627\u0644\u0623\u0633\u0631\u0639 \u0639\u0646\u062F\u0643", "Which is fastest for you",
+"\u062B\u0628\u0627\u062A \u0627\u0644\u0646\u062A", "Net steadiness",
+"\u0627\u0644\u0628\u0646\u0642 \u0648\u0627\u0644\u0627\u0647\u062A\u0632\u0627\u0632 \u0648\u0627\u0644\u0636\u0627\u064A\u0639", "Ping, jitter and loss",
+"\u0627\u0644\u0628\u0646\u0642 \u0627\u0644\u0645\u0628\u0627\u0634\u0631", "Live ping",
+"\u0631\u0633\u0645 \u062D\u064A \u0644\u0644\u0646\u062A", "A live graph of your net",
+"\u0627\u0641\u062A\u062D \u0627\u0644\u0631\u0633\u0645 \u0627\u0644\u062D\u064A", "Open the live graph",
+"\u0633\u062C\u0644 \u0627\u0644\u0644\u0639\u0628", "Play history",
+"\u0643\u0645 \u0644\u0639\u0628\u062A \u0648\u0645\u062A\u0649", "How long and when you played",
+"\u062D\u062C\u0645 \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Game sizes",
+"\u0643\u0645 \u0645\u0627\u062E\u0630\u0629 \u0645\u0646 \u0627\u0644\u0642\u0631\u0635", "How much of the drive they take",
+"\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Game updates",
+"\u0623\u0644\u0639\u0627\u0628 Steam", "Steam games",
+"\u0635\u0648\u0631 \u0648\u0645\u0642\u0627\u0637\u0639 \u0627\u0644\u0644\u0639\u0628", "Screenshots and clips",
+"\u0627\u0641\u062A\u062D \u0645\u062C\u0644\u062F\u0627\u062A\u0647\u0627", "Open their folders",
+"\u0646\u0633\u062E \u062D\u0641\u0638\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Game save copies",
+"My Games \u0648 Saved Games", "My Games and Saved Games",
+"\u0643\u0627\u0634 \u0627\u0644\u0634\u064A\u062F\u0631", "Shader cache",
+"\u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0628\u0633", "Information only",
+"\u0635\u0648\u062A \u0648\u064A\u062F \u0648\u062A\u0633\u062C\u064A\u0644", "Sound, pad and recording",
+"\u0644\u0643\u0644 \u0644\u0639\u0628\u0629 \u0644\u062D\u0627\u0644\u0647\u0627", "For each game",
+"\u0635\u0648\u062A \u0643\u0644 \u0644\u0639\u0628\u0629 \u0644\u062D\u0627\u0644\u0647\u0627", "Sound for each game",
+"\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Game recording",
+"\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0644\u0643\u0644 \u0644\u0639\u0628\u0629", "Graphics card per game",
+"\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u064A\u062F", "Pad test",
+"\u0628\u0631\u0648\u0641\u0627\u064A\u0644 \u0643\u0644 \u0644\u0639\u0628\u0629", "Profile per game",
+"\u0627\u0644\u0639\u062F\u0627\u062F \u0648\u0627\u0644\u0625\u064A\u0645 \u0648\u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "Counter, aim and FPS",
+"\u0627\u0641\u062A\u062D \u0623\u0644\u0639\u0627\u0628\u064A", "Open My games",
+"\u0646\u0633\u062E \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Copies of game settings",
+"\u0641\u062D\u0635 \u0645\u0644\u0641", "File check",
+"\u0627\u0644\u0628\u0635\u0645\u0629 SHA-256 \u0648 JSON", "SHA-256 fingerprint and JSON",
+"\u0627\u062E\u062A\u0631 \u0645\u0644\u0641", "Choose a file",
+"\u0633\u062C\u0644 \u0627\u0644\u0623\u0648\u0627\u0645\u0631", "Command log",
+"\u0643\u0644 \u0634\u064A \u0633\u0648\u0627\u0647 \u0627\u0644\u0645\u0646\u064A\u0648", "Everything the menu did",
+"\u062D\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0642\u0639", "Website status",
+"Roblox \u0648 Epic \u0648 Steam", "Roblox, Epic and Steam",
+"\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "Settings files",
+"\u0627\u0641\u062A\u062D\u0647\u0627 \u0628\u0627\u0644\u0645\u0641\u0643\u0631\u0629", "Open them in Notepad",
+"\u062E\u0630 \u0646\u0633\u062E\u0629 \u0642\u0628\u0644 \u0645\u0627 \u062A\u063A\u064A\u0651\u0631", "Take a copy before you change it",
+"\u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0646\u064A\u0648", "Menu folder",
+"\u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", "Sequence",
+"\u0643\u0630\u0627 \u0634\u064A \u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629", "Several things with one press",
+"\u0627\u0644\u0645\u0633\u0627\u0639\u062F", "Assistant",
+"\u064A\u0644\u0642\u0649 \u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0648\u064A\u0642\u0648\u0644 \u0627\u0644\u062D\u0644", "Finds the problem and tells you the fix",
+"\u062C\u0648\u0627\u0626\u0632 \u0639\u0644\u0649 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0643", "Awards for using the menu",
+"\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0623\u062F\u0627\u0621", "Speed test",
+"\u0645\u0639\u0627\u0644\u062C \u0648\u0631\u0627\u0645 \u0648\u0642\u0631\u0635", "Processor, memory and drive",
+"\u0642\u0628\u0644 \u0648\u0628\u0639\u062F", "Before and after",
+"\u0634\u0648\u0641 \u0641\u0631\u0642 \u0627\u0644\u062A\u0648\u064A\u0643", "See what the tweak changed",
+"\u062C\u062F\u0648\u0644 \u0627\u0644\u062A\u0648\u0627\u0641\u0642", "Compatibility table",
+"\u0623\u064A \u062A\u0648\u064A\u0643 \u064A\u0646\u0641\u0639 \u0644\u062C\u0647\u0627\u0632\u0643", "Which tweaks fit your PC",
+"\u062A\u0648\u064A\u0643\u0627\u062A \u062A\u062C\u0631\u064A\u0628\u064A\u0629", "Trial tweaks",
+"\u062C\u062F\u064A\u062F\u0629 \u0648\u062A\u0631\u062C\u0639", "New, and can be undone",
+"\u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A", "Plugins",
+"\u0623\u0648\u0627\u0645\u0631 \u0645\u0646 \u0645\u0644\u0641", "Commands from a file",
+"\u0646\u0642\u0644 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "Move settings",
+"\u0644\u062C\u0647\u0627\u0632\u0643 \u0627\u0644\u062B\u0627\u0646\u064A", "To your other PC",
+"\u0627\u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A \u0641\u064A \u0645\u0644\u0641", "Save my settings to a file",
+"\u0648\u0627\u0646\u0642\u0644\u0647 \u0644\u062C\u0647\u0627\u0632\u0643 \u0627\u0644\u062B\u0627\u0646\u064A", "And move it to your other PC",
+"\u062C\u064A\u0628 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u064A \u0645\u0646 \u0645\u0644\u0641", "Bring my settings from a file",
+"\u064A\u0633\u0623\u0644\u0643 \u0642\u0628\u0644", "Asks you first",
+"\u062A\u0642\u0631\u064A\u0631 \u0627\u0644\u062C\u0647\u0627\u0632", "PC report",
+"\u0645\u0644\u0641 \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "A file on the desktop",
+"\u0633\u0648\u0651 \u0627\u0644\u062A\u0642\u0631\u064A\u0631", "Make the report",
+"\u064A\u0627\u062E\u0630 \u062F\u0642\u064A\u0642\u0629", "Takes a minute",
+"\u0645\u0627 \u0641\u064A\u0647 \u0639\u0646\u0648\u0627\u0646 \u0646\u062A\u0643 \u0648\u0644\u0627 \u0643\u0644\u0645\u0627\u062A \u0633\u0631", "No net address or passwords in it",
+"\u0648\u0634 \u0627\u0644\u062C\u062F\u064A\u062F", "What is new",
+"\u0646\u0633\u062E \u0627\u0644\u0645\u0646\u064A\u0648", "Menu versions",
+"\u0634\u0631\u062D \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "Tweaks explained",
+"\u0648\u0634 \u064A\u0633\u0648\u064A \u0643\u0644 \u0648\u0627\u062D\u062F", "What each one does",
+"\u0627\u0644\u0645\u0644\u0641", "File",
+"\u0633\u0644\u064A\u0645", "Fine",
+"\u0641\u064A\u0647 \u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u0633\u0637\u0631 ", "Has a mistake on line ",
+"\u064A\u0641\u062A\u062D \u0631\u0627\u0628\u0637", "opens a link",
+"\u0646\u0634\u063A\u0651\u0644 ", "Run ",
+"\u0633\u0644\u0633\u0644\u0629: ", "Sequence: ",
+"\u0646\u062D\u0641\u0638...", "Saving...",
+"\u0623\u0643\u0628\u0631 \u0645\u0646 1 GB\u060C \u0627\u0646\u0633\u062E\u0647\u0627 \u0628\u0646\u0641\u0633\u0643", "Bigger than 1 GB, copy it yourself",
+"\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629: ", "Copy saved: ",
+"\u0627\u0646\u062D\u0641\u0638 \u0627\u0644\u0645\u0644\u0641", "File saved",
+"\u0646\u062C\u064A\u0628 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u061F", "Bring the settings from the file?",
+"\u062A\u062A\u0628\u062F\u0644 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u064A\u0648 \u0648\u062A\u062A\u0637\u0628\u0651\u0642 \u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0645\u0644\u0641", "Menu settings are replaced and the file's tweaks applied",
+"\u0647\u0630\u0627 \u0645\u0648 \u0645\u0644\u0641 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u064A\u0648", "This is not a menu settings file",
+"\u062A\u0645. \u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0646 \u062C\u062F\u064A\u062F \u0639\u0634\u0627\u0646 \u0627\u0644\u0634\u0643\u0644", "Done. Open the menu again for the look",
+"\u0627\u0646\u062C\u0627\u0628\u062A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0646 \u0645\u0644\u0641", "Settings brought from a file",
+"\u0646\u0633\u0648\u064A \u0627\u0644\u062A\u0642\u0631\u064A\u0631...", "Making the report...",
+"\u0627\u0644\u062A\u0642\u0631\u064A\u0631 \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "The report is on the desktop",
+"\u0623\u0639\u062F \u0627\u0644\u0641\u062D\u0635", "Check again",
+"\u0627\u0641\u062A\u062D\u0647\u0627", "Open it",
+"\u0623\u0636\u0641", "Add",
+"\u0627\u062D\u0641\u0638", "Save",
+"\u0627\u062E\u062A\u0631", "Choose",
+"\u0641\u064A \u0627\u0644\u0645\u0641\u0636\u0644\u0629", "In favourites",
+"\u0623\u0636\u0641\u0647 \u0644\u0644\u0645\u0641\u0636\u0644\u0629", "Add to favourites",
+"\u0635\u0641\u062D\u0627\u062A \u062A\u0642\u0631\u0627 \u062C\u0647\u0627\u0632\u0643 \u0628\u0633. \u0645\u0627 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0636\u063A\u0637\u062A", "These pages only read your PC. Nothing changes unless you press",
+"\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A: \u0623\u0634\u064A\u0627\u0621 \u062C\u062F\u064A\u062F\u0629 \u0648\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "Secret Lab: new and experimental things",
+"\u0646\u0642\u0631\u0627...", "Reading...",
+"\u0623\u064A \u0645\u0648\u062F \u0645\u0627\u0648\u0633 \u062B\u0627\u0646\u064A", "Any other mouse mod",
+"\u0623\u064A \u062E\u0644\u0641\u064A\u0629 \u062B\u0627\u0646\u064A\u0629", "Any other wallpaper",
+"\u0623\u064A \u0625\u064A\u0645 \u062B\u0627\u0646\u064A", "Any other aim",
+"\u0645\u0627 \u062A\u0631\u0643\u0651\u0628 \u0642\u0628\u0644", "Not installed before",
+"\u0645\u0648\u062F: ", "mod: ",
+"\u0627\u0644\u0627\u0633\u0645", "Name",
+"\u0627\u0644\u0642\u0633\u0645", "Section",
+"\u0627\u0644\u0646\u0633\u062E\u0629", "Version",
+"\u0627\u0644\u0645\u0637\u0648\u0651\u0631", "Developer",
+"\u0627\u0644\u0635\u0641\u062D\u0629 \u0627\u0644\u0631\u0633\u0645\u064A\u0629", "Official page",
+"\u064A\u062D\u062A\u0627\u062C", "Needs",
+"\u0648\u0644\u0627 \u0634\u064A", "Nothing",
+"\u064A\u062A\u0639\u0627\u0631\u0636 \u0645\u0639", "Conflicts with",
+"\u0627\u0644\u062A\u0648\u0627\u0641\u0642", "Compatibility",
+"\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u062C\u0647\u0627\u0632\u0643", "Fits your PC",
+"\u0633\u0644\u0627\u0645\u0629 \u0627\u0644\u0645\u0644\u0641", "File health",
+"\u0631\u0627\u0628\u0637 \u0628\u0633", "Link only",
+"\u0645\u0648 \u0645\u0631\u0643\u0651\u0628", "Not installed",
+"\u0646\u0627\u0642\u0635\u060C \u0634\u064A\u0644\u0647 \u0648\u0631\u0643\u0651\u0628\u0647", "Incomplete, remove and install it",
+"1.0 \u0623\u0648\u0644 \u0646\u0633\u062E\u0629", "1.0 first version",
+"\u0622\u062E\u0631 \u0645\u0631\u0629", "Last time",
+"\u0641\u062D\u0635 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "Windows check",
+"\u0627\u0644\u0645\u0634\u0627\u0643\u0644 \u0627\u0644\u0644\u064A \u062A\u0623\u062B\u0631 \u0639\u0644\u064A\u0643", "Problems that affect you",
+"\u0627\u0644\u0642\u0631\u0635 ", "Drive ",
+"\u0641\u0627\u0636\u064A ", "free ",
+"\u0622\u062E\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644", "Last restart",
+"\u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u064A\u0648\u0645", "Errors today",
+"\u062A\u062D\u062F\u064A\u062B \u064A\u0633\u062A\u0646\u0649 \u0625\u0639\u0627\u062F\u0629 \u062A\u0634\u063A\u064A\u0644", "An update waits for a restart",
+"\u0646\u0639\u0645", "Yes",
+"\u062A\u0639\u0631\u064A\u0641\u0627\u062A \u0641\u064A\u0647\u0627 \u0645\u0634\u0643\u0644\u0629", "Drivers with a problem",
+"\u0635\u062D\u0629 ", "Health of ",
+"\u0641\u064A\u0647 \u0645\u0634\u0643\u0644\u0629", "Has a problem",
+"\u0644\u064A\u0634 \u064A\u0639\u0644\u0642 \u0623\u0648 \u064A\u0637\u0641\u064A", "Why it freezes or turns off",
+"\u064A\u0642\u0631\u0627 \u0627\u0644\u0633\u062C\u0644 \u0648\u064A\u0642\u0648\u0644 \u0627\u0644\u0633\u0628\u0628", "Reads the log and tells the reason",
+"\u0627\u0646\u0637\u0641\u0649 \u0641\u062C\u0623\u0629 ", "Turned off suddenly ",
+" \u0645\u0631\u0629", " times",
+"\u0643\u0647\u0631\u0628\u0627 \u0623\u0648 \u062D\u0631\u0627\u0631\u0629 \u0623\u0648 \u062A\u0639\u0644\u064A\u0642", "Power, heat or a freeze",
+"\u0634\u0627\u0634\u0629 \u0632\u0631\u0642\u0627 ", "Blue screen ",
+"\u063A\u0627\u0644\u0628\u0627\u064B \u062A\u0639\u0631\u064A\u0641 \u0623\u0648 \u0631\u0627\u0645", "Usually a driver or memory",
+"\u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u0642\u0637\u0639 ", "Hardware error ",
+"\u062D\u0631\u0627\u0631\u0629 \u0623\u0648 \u0643\u0633\u0631 \u0633\u0631\u0639\u0629", "Heat or overclock",
+"\u0623\u062E\u0637\u0627\u0621 \u0641\u064A \u0627\u0644\u0642\u0631\u0635 ", "Drive errors ",
+"\u0627\u0646\u0633\u062E \u0645\u0644\u0641\u0627\u062A\u0643 \u0627\u0644\u0645\u0647\u0645\u0629", "Copy your important files",
+"\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0639\u0644\u0651\u0642 ", "The graphics card froze ",
+"\u062D\u062F\u0651\u062B \u062A\u0639\u0631\u064A\u0641 \u0627\u0644\u0643\u0631\u062A", "Update the card's driver",
+"\u0637\u0644\u0639 \u0644\u062D\u0627\u0644\u0647 ", "Crashed ",
+"\u0623\u062E\u0637\u0627\u0621 \u0627\u0644\u0646\u0638\u0627\u0645", "System errors",
+"\u0622\u062E\u0631 7 \u0623\u064A\u0627\u0645", "Last 7 days",
+"\u0631\u064A\u062C\u0633\u062A\u0631\u064A \u062E\u0631\u0628\u0627\u0646", "Broken registry",
+"\u0645\u062F\u062E\u0644\u0627\u062A \u0645\u0644\u0641\u0647\u0627 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F", "Entries whose file is missing",
+"\u064A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0648\u0645\u0644\u0641\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F", "Opens with Windows but its file is missing",
+"\u0645\u062C\u0644\u062F\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F", "Its folder is missing",
+"\u0645\u0634\u0627\u0643\u0644 \u0627\u0644\u062A\u0639\u0631\u064A\u0641\u0627\u062A", "Driver problems",
+"\u0623\u064A \u0642\u0637\u0639\u0629 \u062A\u0639\u0631\u064A\u0641\u0647\u0627 \u062E\u0631\u0628\u0627\u0646", "Any part with a broken driver",
+"\u0627\u0644\u062A\u0639\u0631\u064A\u0641\u0627\u062A", "Drivers",
+"\u0627\u0644\u0625\u0635\u062F\u0627\u0631 \u0648\u0627\u0644\u062A\u0627\u0631\u064A\u062E", "Version and date",
+"\u0635\u062D\u0629 \u0627\u0644\u0623\u0642\u0631\u0627\u0635", "Drive health",
+"SSD \u0648 HDD", "SSD and HDD",
+"\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0648\u064A\u0646\u062F\u0648\u0632", "Windows updates",
+"\u0627\u0644\u0644\u064A \u062A\u0631\u0643\u0651\u0628 \u0648\u0645\u062A\u0649", "What was installed and when",
+"\u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0627\u0644\u0644\u064A \u0648\u0627\u0642\u0641\u0629", "Automatic ones that stopped",
+"\u0648\u0634 \u064A\u0634\u062A\u063A\u0644 \u0644\u062D\u0627\u0644\u0647", "What runs by itself",
+"\u0627\u0644\u0645\u0631\u0643\u0651\u0628 \u0645\u0646\u0647\u0627", "The installed ones",
+"\u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u0646\u0638\u0627\u0645", "Environment variables",
+"\u0645\u0644\u0641 Hosts", "Hosts file",
+"\u0644\u0644\u0639\u0631\u0636 \u0628\u0633", "View only",
+"\u062E\u0637\u0637 \u0627\u0644\u0637\u0627\u0642\u0629", "Power plans",
+"\u0628\u062F\u0651\u0644 \u0628\u0636\u063A\u0637\u0629", "Switch with one press",
+"\u0643\u0644 \u0642\u0637\u0639\u0629 \u0648\u0633\u0631\u0639\u062A\u0647\u0627", "Each stick and its speed",
+"\u0641\u0627\u0636\u064A \u0627\u0644\u062D\u064A\u0646", "Free now",
+"\u0627\u0644\u0631\u0627\u0645 \u0623\u0628\u0637\u0623 \u0645\u0646 \u0633\u0631\u0639\u062A\u0647\u0627", "Memory is slower than its rated speed",
+"\u0634\u063A\u0651\u0644 XMP \u0645\u0646 \u0627\u0644\u0628\u0627\u064A\u0648\u0633", "Turn on XMP in the BIOS",
+"\u0642\u0637\u0639\u0629 \u0648\u062D\u062F\u0629 \u0628\u0633", "Only one stick",
+"\u0642\u0637\u0639\u062A\u064A\u0646 \u0623\u0633\u0631\u0639 \u0644\u0644\u0623\u0644\u0639\u0627\u0628", "Two sticks are faster for games",
+"\u0627\u0644\u0644\u0648\u062D\u0629 \u0627\u0644\u0623\u0645", "Motherboard",
+"\u0648\u0627\u0644\u0628\u0627\u064A\u0648\u0633", "And BIOS",
+"\u0623\u062C\u0647\u0632\u0629 USB", "USB devices",
+"\u0643\u0644 \u0627\u0644\u0644\u064A \u0645\u0634\u0628\u0648\u0643", "Everything plugged in",
+"\u0627\u0644\u0634\u0627\u0634\u0627\u062A", "Monitors",
+"\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0635\u0648\u062A", "Sound devices",
+"\u0627\u0644\u0628\u0637\u0627\u0631\u064A\u0629", "Battery",
+"\u0644\u0644\u0627\u0628\u062A\u0648\u0628", "For laptops",
+"\u0627\u0644\u062D\u0631\u0627\u0631\u0629", "Temperature",
+"\u062D\u0631\u0627\u0631\u0629 \u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "Graphics card temperature",
+"\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0645\u0627\u064A\u0629", "Security state",
+"\u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633 \u0648\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", "Antivirus and firewall",
+"\u0645\u0637\u0641\u064A", "Off",
+"\u0634\u063A\u0627\u0644 \u0648\u0645\u062D\u062F\u0651\u062B", "On and up to date",
+"\u0634\u063A\u0627\u0644 \u0648\u064A\u0628\u064A \u062A\u062D\u062F\u064A\u062B", "On, needs an update",
+"\u0634\u0628\u0643\u0629 \u0627\u0644\u0634\u0631\u0643\u0629", "Company network",
+"\u0627\u0644\u0634\u0628\u0643\u0629 \u0627\u0644\u062E\u0627\u0635\u0629", "Private network",
+"\u0627\u0644\u0634\u0628\u0643\u0629 \u0627\u0644\u0639\u0627\u0645\u0629", "Public network",
+"\u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A: ", "Firewall: ",
+"\u0634\u063A\u0627\u0644", "On",
+"\u0631\u0633\u0627\u0644\u0629 Yes \u0648 No", "Yes / No prompt",
+"\u0645\u0637\u0641\u064A\u0629", "Off",
+"\u0634\u063A\u0627\u0644\u0629", "On",
+"\u0641\u062D\u0635 \u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "Startup audit",
+"\u0627\u0644\u062A\u0648\u0642\u064A\u0639 \u0648\u0627\u0644\u0645\u0643\u0627\u0646", "Signature and place",
+"\u0645\u0644\u0641\u0647 \u0645\u0648 \u0645\u0648\u062C\u0648\u062F", "Its file is missing",
+"\u0645\u0648\u0642\u0651\u0639 \u0645\u0646 \u0634\u0631\u0643\u062A\u0647", "Signed by its company",
+"\u0628\u062F\u0648\u0646 \u062A\u0648\u0642\u064A\u0639 \u0648\u0641\u064A \u0645\u062C\u0644\u062F \u0645\u0624\u0642\u062A. \u0627\u0641\u062D\u0635\u0647", "No signature, in a temporary folder. Check it",
+"\u0628\u062F\u0648\u0646 \u062A\u0648\u0642\u064A\u0639. \u062A\u0623\u0643\u062F \u0625\u0646\u0643 \u062A\u0639\u0631\u0641\u0647", "No signature. Make sure you know it",
+"\u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u0628\u0631\u0627\u0645\u062C", "App permissions",
+"\u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627 \u0648\u0627\u0644\u0645\u0627\u064A\u0643 \u0648\u0627\u0644\u0645\u0648\u0642\u0639", "Camera, microphone and location",
+"\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u062C\u062F\u0627\u0631 \u0627\u0644\u0646\u0627\u0631\u064A", "Firewall rules",
+"\u0628\u0631\u0627\u0645\u062C \u0645\u0633\u0645\u0648\u062D \u0644\u0647\u0627 \u062A\u0633\u062A\u0642\u0628\u0644", "Programs allowed to receive",
+"\u0627\u0644\u0644\u064A \u0627\u0646\u0636\u0627\u0641\u062A \u0644\u062D\u0633\u0627\u0628\u0643", "Added to your account",
+"\u0643\u0631\u062A \u0627\u0644\u0646\u062A", "Network card",
+"\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u0639\u0646\u0627\u0648\u064A\u0646", "Speed and addresses",
+"\u0627\u0633\u062A\u0647\u0644\u0627\u0643 \u0627\u0644\u0646\u062A", "Net usage",
+"\u0645\u0646 \u0622\u062E\u0631 \u062A\u0634\u063A\u064A\u0644", "Since the last start",
+"\u0645\u064A\u0646 \u064A\u0627\u0643\u0644 \u0627\u0644\u062C\u0647\u0627\u0632", "What eats the PC",
+"\u0623\u0646\u062A \u0645\u0637\u0641\u064A\u0647\u0627", "You turned it off",
+"\u0645\u0627 \u0644\u0647\u0627 \u062A\u0639\u0631\u064A\u0641", "Has no driver",
+"\u0645\u0648 \u0645\u0631\u0643\u0651\u0628\u0629", "Not connected",
+"\u062E\u0637\u0623 ", "Error ",
+"\u062A\u062D\u0630\u064A\u0631", "Warning",
+"\u062E\u0631\u0628\u0627\u0646", "Broken",
+"\u0634\u063A\u0627\u0644\u0629 \u0627\u0644\u062D\u064A\u0646", "Running now",
+"\u062A\u0644\u0642\u0627\u0626\u064A\u0629 \u0648\u0648\u0627\u0642\u0641\u0629", "Automatic but stopped",
+"\u0645\u0631\u0643\u0651\u0628\u0629", "Installed",
+"\u0627\u0644\u0623\u0646\u0648\u064A\u0629", "Cores",
+"\u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062A", "Threads",
+"\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629", "Base speed",
+"\u0627\u0644\u0633\u0631\u0639\u0629 \u0627\u0644\u062D\u064A\u0646", "Speed now",
+"\u0627\u0644\u0643\u0627\u0634 L3", "L3 cache",
+"\u0627\u0644\u0634\u063A\u0644 \u0627\u0644\u062D\u064A\u0646", "Load now",
+"\u0627\u0644\u0645\u0642\u0628\u0633", "Socket",
+"\u0627\u0644\u062A\u0639\u0631\u064A\u0641", "Driver",
+"\u062A\u0627\u0631\u064A\u062E \u0627\u0644\u062A\u0639\u0631\u064A\u0641", "Driver date",
+"\u0627\u0644\u062F\u0642\u0629", "Resolution",
+"\u0645\u0648 \u0634\u063A\u0627\u0644", "Not working",
+"\u0627\u0644\u0634\u062D\u0646", "Charge",
+"\u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627", "Camera",
+"\u0627\u0644\u0645\u0627\u064A\u0643", "Microphone",
+"\u0627\u0644\u0645\u0648\u0642\u0639", "Location",
+"\u0625\u0644\u0649 ", "until ",
+"\u0627\u0644\u0643\u0631\u062A", "Card",
+"\u0627\u0644\u0646\u0648\u0639", "Type",
+"\u0627\u0644\u0633\u0631\u0639\u0629", "Speed",
+"\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062C\u0647\u0627\u0632", "PC address",
+" GB \u0646\u0632\u0644   ", " GB down   ",
+" GB \u0631\u0641\u0639", " GB up" };
+}
+
 public static class App {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   public static void Run(string self) {
     bool first;
     using (Mutex one = new Mutex(true, "GAME_MENU_one", out first)) {
-      if (!first) return;
+      if (!first) { try { IntPtr h = FindWindowW(null, "GAME MENU"); if (h != IntPtr.Zero) { ShowWindowAsync(h, 9); SetForegroundWindow(h); } } catch { } return; }   // it is already open: bring that one back
       try { Badge.SetCurrentProcessExplicitAppUserModelID("GAME.MENU"); } catch { }   // its own button in the taskbar, not PowerShell's
       Application.EnableVisualStyles();
       Application.Run(new MenuForm(self));
