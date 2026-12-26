@@ -841,6 +841,7 @@ static class Look {
     return a;
   }
   // Placed by its ink, and made smaller when it would not fit, so no word is ever cut off.
+  public static void Forget() { foreach (Bitmap b in words.Values) b.Dispose(); words.Clear(); }
   public static void Text(Graphics g, string s, int px, Rectangle r, Color c, TextFormatFlags align, bool arabic) {
     s = Lang.T(s); if (Lang.En && arabic) arabic = Lang.Arabic(s);
     if (string.IsNullOrEmpty(s) || r.Width < 1 || r.Height < 1) return;
@@ -1480,7 +1481,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 16;
+  public const int Version = 17;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -1635,10 +1636,10 @@ public partial class MenuForm : Form {
     if (hello) { Welcome(); return true; }
     if (k == Keys.Tab || k == (Keys.Tab | Keys.Shift)) { List<Btn> a = Active(); if (a.Count > 0) { int i = a.IndexOf(focus); focus = a[(i + (k == Keys.Tab ? 1 : a.Count - 1) + (i < 0 && k != Keys.Tab ? 1 : 0)) % a.Count]; dirty = true; } return true; }
     if (k == Keys.Enter || k == Keys.Space) { if (focus != null && Active().Contains(focus) && focus.On) focus.Do(); return true; }
-    if (k == Keys.Escape && !coverBusy && !trying) { if (cover) { Action a = no; if (a != null) a(); else Hide(true); } else if (page == PSub) sub[0].Do(); else if (page != PHome) { page = PHome; Speak(); } return true; }
+    if (k == Keys.Escape && !coverBusy && !trying) { if (cover) { Action a = no; if (a != null) a(); else Hide(true); } else if (page == PSub && typed != null) { typed = null; Lay(); dirty = true; } else if (page == PSub) sub[0].Do(); else if (page != PHome) { page = PHome; Speak(); } return true; }
     return base.ProcessDialogKey(k);
   }
-  void News() { Thread t = new Thread(delegate() { while (!closing) { int n = Newer.Check(); if (n >= 0) Later(delegate { renew.Show = n == 1; latest = n == 0; dirty = true; }); if (n == 1) return; for (int i = 0; i < 1200 && !closing; i++) Thread.Sleep(500); } }); t.IsBackground = true; t.Start(); }
+  void News() { Thread t = new Thread(delegate() { while (!closing) { int n = Newer.Check(); if (n >= 0) Later(delegate { renew.Show = must = n == 1; latest = n == 0; dirty = true; }); if (n == 1) return; for (int i = 0; i < 1200 && !closing; i++) Thread.Sleep(500); } }); t.IsBackground = true; t.Start(); }
   void Renew() {
     Cover("\u0646\u062D\u062F\u0651\u062B \u0627\u0644\u0645\u0646\u064A\u0648", "\u0644\u062D\u0638\u0629", true, Look.Amber, null, null, null, null);
     Thread t = new Thread(delegate() {
@@ -1678,7 +1679,7 @@ public partial class MenuForm : Form {
   void Throw(Graphics g) { IntPtr dc = g.GetHdc(); frame.Copy(dc, 0, 0, frame.W, frame.H, 0, 0); g.ReleaseHdc(dc); }
   void Film() {
     if (WindowState == FormWindowState.Minimized) { last = clock.Elapsed.TotalSeconds; return; }
-    double now = clock.Elapsed.TotalSeconds, dt = Math.Min(0.1, now - last); last = now;
+    Gate(); double now = clock.Elapsed.TotalSeconds, dt = Math.Min(0.1, now - last); last = now;
     double t = 0;
     if (hello) {
       if (born < 0 && IsHandleCreated && Visible) born = now; if (born >= 0) t = now - born;
@@ -1983,7 +1984,7 @@ public partial class MenuForm : Form {
   void Launch(Game g) {
     if (g.Name == "For Honor") { g.Url = Win.Honor()[0]; g.NeedsEpic = g.Url != null && g.Url.StartsWith("com.epic"); if (g.Url == null && g.Shortcut() == null) { Cover("\u0645\u0627 \u0644\u0642\u064A\u062A " + g.Name, "\u0646\u0632\u0651\u0644 \u0627\u0644\u0644\u0639\u0628\u0629 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0627\u0644\u0639\u0628", false, Look.Coral, null, null, null, "\u0631\u062C\u0648\u0639"); return; } }
     Cover("\u0646\u0641\u062A\u062D " + g.Name, "\u0646\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0648\u0646\u0641\u0636\u064A \u0627\u0644\u0631\u0627\u0645", true, g.Color, IconFor(g), null, null, null);
-    int[] own = Ready(g); bool web = own[2] == 1;
+    int[] own = Ready(g); if (g.Name == "ROB RUN") Bare(own); bool web = own[2] == 1;
     quiet = true;   // the storm nearly stops, so the PC is free for the game
     Thread t = new Thread(delegate() {
       bool strong = Has("NEW_TWEAK");
@@ -2006,7 +2007,7 @@ public partial class MenuForm : Form {
       if (!ok) { Later(delegate { quiet = false; Cover("\u0645\u0627 \u0644\u0642\u064A\u062A " + g.Name, "\u062A\u0623\u0643\u062F \u0625\u0646 \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u062C\u0647\u0627\u0632\u0643", false, Look.Coral, null, null, null, "\u0631\u062C\u0648\u0639"); }); return; }
       Thread.Sleep(7000);
       if (strong) Win.Quiet();   // Steam may have opened its helpers only now
-      Session(g); Later(delegate { cover = false; quiet = false; WindowState = FormWindowState.Minimized; Speak(); });   // it stays, minimized, and draws nothing
+      Later(delegate { Rest(g); });   // it stays, asleep
     });
     t.IsBackground = true; t.Start();
   }
@@ -2077,6 +2078,7 @@ public partial class MenuForm : Form {
     Thread t = new Thread(delegate() {
       List<long> last = new List<long>();
       while (!closing) {
+        if (asleep) { Thread.Sleep(1000); continue; }
         long ms = -1;
         try { using (Ping p = new Ping()) { PingReply a = p.Send("1.1.1.1", 1000); if (a != null && a.Status == IPStatus.Success) ms = a.RoundtripTime; } } catch { }
         last.Add(ms); if (last.Count > 8) last.RemoveAt(0);
@@ -2184,7 +2186,7 @@ static class Skin {   // colour, moving lights, see-through and size of the menu
 
 public partial class MenuForm {
   const int Side = 216, PTool = 4, PSub = 5, THud = 0, TCap = 1, TScreen = 2, TMouse = 3, TKeys = 4, TNet = 5, TLook = 6, TBoot = 7, TClean = 8, TQuick = 9, TProfile = 10, TDash = 11, TOne = 12, TProf = 13, TAuto = 14, TMods = 15, TLib = 16, TBack = 17, TFind = 18;
-  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B", "\u0627\u0644\u0645\u0631\u0643\u0632", "", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F" },
+  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B", "\u0627\u0644\u0645\u0631\u0643\u0632", "", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F", "\u0623\u0635\u062D\u0627\u0628\u064A" },
     ToolDoes = { "FPS \u0648\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A", "\u062B\u0628\u0651\u062A \u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u0639\u0628\u0629", "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 Hz", "\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u062A\u0633\u0627\u0631\u0639", "\u0623\u0632\u0631\u0627\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0628\u0646\u0642 \u0648\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "\u0623\u0644\u0648\u0627\u0646 \u0648 RGB \u0648\u062D\u062C\u0645", "\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "\u0635\u0648\u062A\u060C \u0646\u062A\u060C \u0637\u0627\u0642\u0629" };
   static readonly int[] DoorIcon = { 0, 1, 6, 10, 4, 5, 3, 7, 8, 9 };
   static readonly Color[] ToolColors = { Color.FromArgb(0x6F, 0xE0, 0xA8), Color.FromArgb(0xFF, 0xC9, 0x4D), Color.FromArgb(0x5B, 0xB8, 0xF5), Color.FromArgb(0xE0, 0x7B, 0xE8), Color.FromArgb(0xFF, 0x9A, 0x5C), Color.FromArgb(0x5F, 0xD9, 0xE8), Color.FromArgb(0xB4, 0xA6, 0xFF), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0x9F, 0xE0, 0x6F), Color.FromArgb(0xC2, 0xCE, 0xE8) };
@@ -2196,7 +2198,7 @@ public partial class MenuForm {
   static int TileX0(int i) { return W - 24 - TileW - i * (TileW + 13); }
   Btn Chip(string text, int px, int x, int y, int w, int h, bool on, Action act) { Btn b = Make(sub, text, on ? Look.White : Look.Grey, on ? Look.Ink : Look.White, px, x, y, w, h, act); return b; }
   void OpenTool(int n) {
-    if (n != tool || page != PSub) { sheetNo = 0; hint = ""; } tool = n; page = PSub; listen = -1; if (n == TLib) lib = Shelf.All(games); if (n == TBoot) boots = Boots.All(); if (n == TDash && facts.Length == 0) facts = Facts(); if (n == TMods && lib.Count == 0) lib = Shelf.All(games); if (n != TFind) find = "";
+    if (n == TPals) mine = Pals.Points(); if (n != tool) typed = null; if (n != tool || page != PSub) { sheetNo = 0; hint = ""; } tool = n; page = PSub; listen = -1; if (n == TLib) lib = Shelf.All(games); if (n == TBoot) boots = Boots.All(); if (n == TDash && facts.Length == 0) facts = Facts(); if (n == TMods && lib.Count == 0) lib = Shelf.All(games); if (n != TFind) find = "";
     if (n == TClean && trash < 0) Measure(); bool live = n == THud || n == TDash; if (live && meter == null) meter = new GameAim.Meter(true); if (!live && meter != null) { meter.Dispose(); meter = null; } Lay(); Speak();
   }
   void Quit() { if (meter != null) { meter.Dispose(); meter = null; } }
@@ -2342,6 +2344,7 @@ public partial class MenuForm {
       if (i == 19) { for (int k = 0; k < 4; k++) { g.DrawLine(p, P(-6, -24 + k * 16), P(30, -24 + k * 16)); g.FillRectangle(s, x - 32 * u, y + (-29 + k * 16) * u, 12 * u, 10 * u); } }
       if (i == 20) { g.DrawArc(p, x - 20 * u, y - 44 * u, 40 * u, 56 * u, 0, 180); g.DrawLine(p, P(-20, -18), P(20, -18)); g.DrawArc(p, x - 34 * u, y - 16 * u, 22 * u, 20 * u, 90, 180); g.DrawArc(p, x + 12 * u, y - 16 * u, 22 * u, 20 * u, 270, 180); g.DrawLine(p, P(0, 13), P(0, 26)); g.DrawLine(p, P(-14, 28), P(14, 28)); }
       if (i == 21) { g.DrawLine(p, P(-10, -30), P(10, -30)); g.DrawLines(p, new PointF[] { P(-6, -30), P(-6, -8), P(-26, 26), P(26, 26), P(6, -8), P(6, -30) }); g.FillPolygon(s, new PointF[] { P(-15, 8), P(15, 8), P(24, 24), P(-24, 24) }); }
+      if (i == 22) { g.FillEllipse(s, x - 22 * u, y - 26 * u, 22 * u, 22 * u); g.FillPie(s, x - 34 * u, y + 2 * u, 46 * u, 46 * u, 180, 180); g.DrawArc(p, x + 6 * u, y - 24 * u, 19 * u, 19 * u, 250, 250); g.DrawArc(p, x + 2 * u, y + 3 * u, 32 * u, 40 * u, 270, 90); }
       if (i == 10) { using (GraphicsPath q = Look.Round(new RectangleF(x - 21 * u, y - 32 * u, 42 * u, 64 * u), 21 * u)) g.DrawPath(p, q); g.DrawLine(p, P(0, -18), P(0, -6)); }
       if (i == 11) { g.DrawArc(p, x - 25 * u, y - 25 * u, 50 * u, 50 * u, 200, 290); g.FillPolygon(s, new PointF[] { P(-36, -12), P(-12, -8), P(-29, 9) }); g.DrawLine(p, P(0, -11), P(0, 2)); g.DrawLine(p, P(0, 2), P(9, 7)); }
       if (i == 12) { g.DrawEllipse(p, x - 28 * u, y - 28 * u, 40 * u, 40 * u); p.Width = 8 * u; g.DrawLine(p, P(12, 12), P(28, 28)); }
@@ -2573,10 +2576,10 @@ static class Mods {
 
 public partial class MenuForm {
   // ---------------------------------------------------------------- the list on the left
-  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0631\u0643\u0632", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TCenter, 100 + TMods, PAim, PTool, 900, 100 + TLab, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 19, 13, 17, 9, 20, 21, 11 };
+  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0631\u0643\u0632", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0623\u0635\u062D\u0627\u0628\u064A", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TCenter, 100 + TMods, PAim, PTool, 100 + TPals, 900, 100 + TLab, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 19, 13, 17, 9, 22, 20, 21, 11 };
   int group, prof, onlyFor; string find = ""; List<string> custom; List<string[]> advice = new List<string[]>(); bool scanning, testing; string[][] health; Dictionary<string, bool> applied = new Dictionary<string, bool>(); readonly Dictionary<string, Bitmap> shots = new Dictionary<string, Bitmap>();
   void BuildSide() {
-    for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 112 + i * 44, Side - 24, 40, delegate { if (SideTo[n] == 900) OpenFeat(Centre.Get("award")); else if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
+    for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 108 + i * 42, Side - 24, 38, delegate { if (SideTo[n] == 900) OpenFeat(Centre.Get("award")); else if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
     Btn s = Make(top, "\u0628\u062D\u062B", Look.Grey, Look.White, 21, 580, 26, 476, 52, delegate { OpenTool(TFind); }); s.Name = "Search"; s.Art = DrawSearch; BuildEnd();
   }
   bool SideOn(int i) { int to = SideTo[i]; if (page == PSub && tool == TList && now != null) return now.Id == "award" ? to == 900 : to == 100 + (now.Cat == 7 ? TLab : TCenter); if (page == PSub && tool == TMod) return to == 100 + TMods; if (to == 900) return false; if (to >= 100) return page == PSub && (tool == to - 100 || tool == TProfile && to - 100 == TLib); return page == to || page == PGame && to == PHome || page == PSub && tool <= 9 && to == PTool; }
@@ -2590,7 +2593,7 @@ public partial class MenuForm {
   }
   void DrawSearch(Graphics g, Btn b) { bool on = page == PSub && tool == TFind; Look.Glass(g, b.R, 14); if (on) Look.Line(g, b.R, 14, Skin.Accent, Math.Max(2f, 3f * Look.K)); Look.Text(g, find == "" ? (on ? "\u0627\u0643\u062A\u0628 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647..." : "\u0628\u062D\u062B \u0633\u0631\u064A\u0639") : find, 21, new Rectangle(b.R.X + Look.S(16), b.R.Y, b.R.Width - Look.S(76), b.R.Height), find == "" ? Look.Muted : Look.White, Look.End, true); GraphicsState s = g.Save(); g.TranslateTransform(b.R.Right - Look.S(30), b.R.Y + b.R.Height / 2f); g.ScaleTransform(.38f, .38f); ToolIcon(g, 12, 0, 0, Look.Muted); g.Restore(s); }
   protected override void OnKeyPress(KeyPressEventArgs e) {
-    base.OnKeyPress(e); if (page != PSub || tool != TFind || cover || hello) return; if (e.KeyChar == '\b') { if (find.Length > 0) find = find.Substring(0, find.Length - 1); } else if (e.KeyChar >= ' ' && find.Length < 30) find += e.KeyChar; else return; e.Handled = true; Lay(); dirty = true;
+    base.OnKeyPress(e); if (TypeName(e)) return; if (page != PSub || tool != TFind || cover || hello) return; if (e.KeyChar == '\b') { if (find.Length > 0) find = find.Substring(0, find.Length - 1); } else if (e.KeyChar >= ' ' && find.Length < 30) find += e.KeyChar; else return; e.Handled = true; Lay(); dirty = true;
   }
   static string Fold(string s) { return s.ToLowerInvariant().Replace('\u0623', '\u0627').Replace('\u0625', '\u0627').Replace('\u0622', '\u0627').Replace('\u0629', '\u0647').Replace('\u0649', '\u064A').Replace("\u0640", ""); }
   List<KeyValuePair<string[], Action>> Hits() {   // name, what it is
@@ -2648,7 +2651,7 @@ public partial class MenuForm {
       List<int> r = Win.Rates(); int n = Math.Max(1, Math.Min(7, r.Count)), w = (1000 - (n - 1) * 10) / n; for (int i = 0; i < r.Count && i < 7; i++) { int hz = r[i]; Chip(hz + " Hz", 24, 1036 - w - i * (w + 10), 240, w, 72, rate == hz, delegate { if (hz == rate) return; faster = hz; TryRate(delegate { Hide(true); OpenTool(TScreen); }); }).Name = "Rate " + hz; }
       string[] s = { "\u0627\u0644\u062F\u0642\u0629 \u0648\u0627\u0644\u062D\u062C\u0645", "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0627\u0644\u0644\u064A\u0644\u064A\u0629" }, u = { "display", "display-advancedgraphics", "nightlight" }; for (int i = 0; i < 3; i++) { string to = "ms-settings:" + u[i]; Make(sub, s[i], Look.Grey, Look.White, 25, 1036 - 326 - i * 337, 420, 326, 90, delegate { Open(to); }).Name = "Page " + u[i]; }
     }
-    LayCentre();
+    LayCentre(); LayPals();
     if (tool == TFind) { List<KeyValuePair<string[], Action>> h = Hits(); for (int i = 0; i < h.Count; i++) { Action go = h[i].Value; Make(sub, "\u0627\u0641\u062A\u062D", Skin.Accent, Look.Ink, 22, 38, 172 + i * 66 + 7, 130, 46, delegate { find = ""; go(); }).Name = "Hit " + (i + 1); } if (find != "") Make(sub, "\u0627\u0645\u0633\u062D", Look.Grey, Look.White, 21, 24, 104, 130, 52, delegate { find = ""; Lay(); dirty = true; }).Name = "Clear search"; }
   }
   void UseProfile() {
@@ -2693,7 +2696,7 @@ public partial class MenuForm {
   static void Card(Graphics g, Rectangle r, bool on) { Look.Fill(g, r, 16, Color.FromArgb(215, 22, 24, 34)); Look.Line(g, r, 16, on ? Color.FromArgb(200, Look.Mint) : Color.FromArgb(60, 255, 255, 255), Math.Max(1f, (on ? 2f : 1f) * Look.K)); }
   static Color Tone(string c) { return c == "g" ? Look.Mint : c == "a" ? Look.Amber : Look.Coral; }
   void DrawMore(Graphics g, ref string say) {
-    DrawCentre(g, ref say);
+    DrawCentre(g, ref say); DrawPals(g, ref say);
     if (tool == TDash) {
       int[] n = { meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram }; string[] w = { "CPU", "GPU", "RAM" };
       for (int i = 0; i < 3; i++) { Rectangle r = Look.R(1056 - 336 - i * 348, 168, 336, 138); Card(g, r, false); Color c = n[i] >= 90 ? Look.Coral : n[i] >= 70 ? Look.Amber : Skin.Accent; Look.Text(g, w[i], 24, Of(r, 180, 12, 136, 40), Look.White, Look.End, false); Look.Text(g, n[i] < 0 ? "--" : n[i] + "%", 40, Of(r, 20, 8, 150, 52), c, Look.Start, false); Look.Text(g, facts.Length > i ? facts[i][1] : "", 17, Of(r, 20, 60, 296, 30), Look.Muted, Look.Mid, false); Rectangle b = Of(r, 20, 100, 296, 18); Look.Fill(g, b, 9, Look.Grey); if (n[i] > 3) Look.Fill(g, new Rectangle(b.X, b.Y, b.Width * n[i] / 100, b.Height), 9, c); }
@@ -2805,9 +2808,9 @@ static partial class Centre {
   static List<string[]> Doors(params string[] s) { List<string[]> l = new List<string[]>(); for (int i = 0; i < s.Length; i += 2) l.Add(new string[] { s[i], "", "w", (s[i + 1].Contains(":") ? "url:" : "exe:") + s[i + 1] }); return l; }
   public static int Build() { int b; int.TryParse(MenuForm.Reg("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuildNumber"), out b); return b; }
   static List<string[]> Matrix() { List<string[]> l = new List<string[]>(); bool eleven = Build() >= 22000; foreach (Tw t in One.All) { bool ten = t.Id == "back" || t.Id == "small"; bool fits = !(eleven && ten); l.Add(new string[] { t.Name, (ten ? "Windows 10" : "Windows 10 + 11") + (fits ? "   \u0645\u062A\u0648\u0627\u0641\u0642" : "   \u0645\u0648 \u0644\u062C\u0647\u0627\u0632\u0643") + "   \u064A\u0631\u062C\u0639", fits ? "g" : "a", "" }); } l.Insert(0, new string[] { "\u062C\u0647\u0627\u0632\u0643", eleven ? "Windows 11" : "Windows 10", "g", "" }); return l; }
-  static List<string[]> Changes() { return L("\u0646\u0633\u062E\u0629 16", "\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "g", "", "\u0646\u0633\u062E\u0629 13", "\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "w", "", "\u0646\u0633\u062E\u0629 12", "18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "w", "", "\u0646\u0633\u062E\u0629 11", "\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "w", "", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "w", ""); }
+  static List<string[]> Changes() { return L("\u0646\u0633\u062E\u0629 17", "\u0623\u0635\u062D\u0627\u0628\u064A \u0648\u0627\u0644\u0646\u0642\u0627\u0637\u060C \u0648\u0631\u0648\u0628 \u0631\u0627\u0646 \u0628\u062F\u0648\u0646 \u0644\u0627\u0642 \u0627\u0644\u0645\u0646\u064A\u0648", "g", "", "\u0646\u0633\u062E\u0629 16", "\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "w", "", "\u0646\u0633\u062E\u0629 13", "\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "w", "", "\u0646\u0633\u062E\u0629 12", "18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "w", "", "\u0646\u0633\u062E\u0629 11", "\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "w", "", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "w", ""); }
   static List<string[]> Log() { List<string[]> l = new List<string[]>(); foreach (string s in Diary.Read()) { string[] p = s.Split('|'); if (p.Length > 1) l.Add(new string[] { p[1], p[0], "w", "" }); } return l.Count == 0 ? L("\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", "", "w", "") : l; }
-  static List<string[]> Awards() {
+  public static List<string[]> Awards() {
     string log = string.Join("\n", Diary.Read()); int n = Diary.Read().Length, played = 0; try { played = File.ReadAllLines(Played).Length; } catch { } bool key = Array.Exists(GameAim.Hud.ReadKeys(), delegate(int k) { return k != 0; });
     object[] a = { "\u0623\u0648\u0644 \u062E\u0637\u0648\u0629", "\u0637\u0628\u0651\u0642 \u0623\u064A \u062A\u0648\u064A\u0643", log.Contains("\u062A\u0637\u0628\u0651\u0642"), "\u0635\u0627\u062D\u0628 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0637\u0628\u0651\u0642 \u0628\u0631\u0648\u0641\u0627\u064A\u0644 \u0643\u0627\u0645\u0644", log.Contains("\u0628\u0631\u0648\u0641\u0627\u064A\u0644"), "\u0627\u0644\u062D\u0630\u0631", "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643", Vault.List().Length > 0, "\u0627\u0644\u0645\u0648\u062F\u0631", "\u0631\u0643\u0651\u0628 \u0645\u0648\u062F", log.Contains("\u062A\u0631\u0643\u0651\u0628 \u0645\u0648\u062F"), "\u0644\u0627\u0639\u0628", "\u0627\u0644\u0639\u0628 \u0644\u0639\u0628\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", played > 0, "\u0645\u062F\u0645\u0646", "\u0627\u0644\u0639\u0628 10 \u0645\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648", played >= 10, "\u0627\u0644\u0642\u0646\u0627\u0635", "\u062D\u0637 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", GameAim.Dot.Read()[3] == 1, "\u0627\u0644\u0645\u0631\u0627\u0642\u0628", "\u0634\u063A\u0651\u0644 \u0627\u0644\u0639\u062F\u0627\u062F", GameAim.Hud.Read()[0] == 1, "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u062D\u0637 \u0632\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", key, "\u0627\u0644\u0639\u0627\u0644\u0645", "\u0633\u0648\u0651 \u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621", log.Contains("\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u062F\u0627\u0621"), "\u0627\u0644\u0645\u0628\u0631\u0645\u062C", "\u0634\u063A\u0651\u0644 \u0633\u0644\u0633\u0644\u0629 \u0623\u0648\u0627\u0645\u0631", log.Contains("\u0633\u0644\u0633\u0644\u0629"), "\u0627\u0644\u062E\u0628\u064A\u0631", "\u0633\u0648\u0651 25 \u062A\u0639\u062F\u064A\u0644", n >= 25 };
     List<string[]> l = new List<string[]>(); int done = 0; for (int i = 0; i < a.Length; i += 3) { bool ok = (bool)a[i + 2]; if (ok) done++; l.Add(new string[] { (string)a[i], ok ? "\u062A\u0645" : (string)a[i + 1], ok ? "g" : "w", "" }); } l.Insert(0, new string[] { "\u0645\u0633\u062A\u0648\u0627\u0643", done + " / " + a.Length / 3, "g", "" }); return l;
@@ -2917,7 +2920,7 @@ public partial class MenuForm {
   }
   void Session(Game g) {   // how long he played, looked up once in a while
     string id = g.Url != null && g.Url.StartsWith("steam://rungameid/") ? g.Url.Substring(18) : null; if (g.Exe == "?" && id == null) return; DateTime from = DateTime.Now;
-    Thread t = new Thread(delegate() { int gone = 0; bool seen = false; DateTime last = from; while (!closing) { Thread.Sleep(5000); bool on = false; try { if (g.Exe != "?") { Process[] p = Process.GetProcessesByName(g.Exe); on = p.Length > 0; foreach (Process x in p) x.Dispose(); } else on = One.Value("Software\\Valve\\Steam", "RunningAppID") == id; } catch { } if (on) { if (!seen) from = DateTime.Now; seen = true; gone = 0; last = DateTime.Now; } else if (++gone > (seen ? 6 : 60)) break; } int m = (int)(last - from).TotalMinutes; if (seen && m > 0) try { List<string> l = new List<string>(); if (File.Exists(Centre.Played)) l.AddRange(File.ReadAllLines(Centre.Played)); l.Insert(0, from.Ticks + "|" + g.Name + "|" + m); if (l.Count > 300) l.RemoveRange(300, l.Count - 300); File.WriteAllLines(Centre.Played, l.ToArray()); } catch { } }); t.IsBackground = true; t.Start();
+    Thread t = new Thread(delegate() { int gone = 0; bool seen = false; DateTime last = from; while (!closing) { Thread.Sleep(5000); bool on = false; try { if (g.Exe != "?") { Process[] p = Process.GetProcessesByName(g.Exe); on = p.Length > 0; foreach (Process x in p) x.Dispose(); } else on = One.Value("Software\\Valve\\Steam", "RunningAppID") == id; } catch { } if (on) { if (!seen) from = DateTime.Now; seen = true; gone = 0; last = DateTime.Now; } else if (++gone > (seen ? 6 : 60)) break; } int m = (int)(last - from).TotalMinutes; if (seen && m > 0) try { List<string> l = new List<string>(); if (File.Exists(Centre.Played)) l.AddRange(File.ReadAllLines(Centre.Played)); l.Insert(0, from.Ticks + "|" + g.Name + "|" + m); if (l.Count > 300) l.RemoveRange(300, l.Count - 300); File.WriteAllLines(Centre.Played, l.ToArray()); } catch { } Later(delegate { Undress(); }); }); t.IsBackground = true; t.Start();
   }
 
   List<Feat> Doors() { return Centre.All.FindAll(delegate(Feat f) { return f.Cat == (tool == TLab ? 7 : cat); }); }
@@ -2944,6 +2947,79 @@ public partial class MenuForm {
       for (int i = 0; i < a.Length; i += 2) { Rectangle r = Look.R(444, 176 + i / 2 * 52, 612, 46); Card(g, r, false); Look.Text(g, a[i], 19, Of(r, 440, 0, 156, 46), Skin.Accent, Look.End, true); Look.Text(g, a[i + 1], 19, Of(r, 14, 0, 420, 46), i == 12 ? (no == "" ? Look.Mint : Look.Amber) : Look.White, Look.End, true); } if (say == "") say = m.Does;
     }
   }
+}
+
+// ------------------------------------------------------------------ friends: a user name and a code to give them. No password, no server: a code holds the name and the points, nothing else
+static class Pals {
+  public static readonly string Me = Path.Combine(Badge.Dir, "user.txt"), Note = Path.Combine(Badge.Dir, "friends.txt");
+  public class One { public string Name; public int Points, Awards; public DateTime At; }
+  public static string Clean(string s) { StringBuilder b = new StringBuilder(); foreach (char c in s) if ((char.IsLetterOrDigit(c) || c == '_') && b.Length < 14) b.Append(c); return b.ToString(); }
+  public static string Name() { try { return Clean(File.ReadAllText(Me)); } catch { return ""; } }
+  public static void Name(string s) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Me, Clean(s)); } catch { } }
+  static int Sum(string s) { int n = 17; foreach (char c in s) n = (n * 31 + c) % 9973; return n; }
+  public static string Code(string name, int points, int awards, DateTime at) { string s = Clean(name) + "|" + points + "|" + awards + "|" + at.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture); return "GM1-" + Convert.ToBase64String(Encoding.UTF8.GetBytes(s + "|" + Sum(s))).TrimEnd('=').Replace('+', '-').Replace('/', '_'); }
+  public static One Open(string text) {   // a code may stand in the middle of a message; anything odd gives null
+    try {
+      System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(text ?? "", "GM1-([A-Za-z0-9_-]{8,160})"); if (!m.Success) return null; string b = m.Groups[1].Value.Replace('-', '+').Replace('_', '/'); while (b.Length % 4 != 0) b += "="; string[] p = Encoding.UTF8.GetString(Convert.FromBase64String(b)).Split('|'); if (p.Length != 5) return null;
+      One o = new One(); o.Name = Clean(p[0]); if (o.Name.Length < 2 || o.Name != p[0] || !int.TryParse(p[1], out o.Points) || !int.TryParse(p[2], out o.Awards) || o.Points < 0 || o.Points > 9999999 || o.Awards < 0 || o.Awards > 99 || p[4] != Sum(p[0] + "|" + p[1] + "|" + p[2] + "|" + p[3]).ToString()) return null;
+      return DateTime.TryParseExact(p[3], "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out o.At) ? o : null;
+    } catch { return null; }
+  }
+  public static List<One> All() { List<One> l = new List<One>(); try { foreach (string s in File.ReadAllLines(Note)) { One o = Open(s); if (o != null) l.Add(o); } } catch { } l.Sort(delegate(One a, One b) { return b.Points.CompareTo(a.Points); }); return l; }
+  static void Keep(List<One> l) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(Note, l.ConvertAll<string>(delegate(One o) { return Code(o.Name, o.Points, o.Awards, o.At); }).ToArray()); } catch { } }
+  public static void Add(One o) { List<One> l = All(); l.RemoveAll(delegate(One x) { return string.Equals(x.Name, o.Name, StringComparison.OrdinalIgnoreCase); }); l.Add(o); if (l.Count > 60) l.RemoveRange(60, l.Count - 60); Keep(l); }
+  public static void Drop(string name) { List<One> l = All(); l.RemoveAll(delegate(One x) { return x.Name == name; }); Keep(l); }
+  public static int Awards() { int n = 0; foreach (string[] s in Centre.Awards()) if (s[1] == "\u062A\u0645") n++; return n; }
+  public static int Points() { int min = 0; try { foreach (string s in File.ReadAllLines(Centre.Played)) { string[] p = s.Split('|'); int m; if (p.Length == 3 && int.TryParse(p[2], out m) && m > 0) min += m; } } catch { } return Awards() * 100 + min / 6; }   // an award is 100, an hour of play 10
+}
+
+public partial class MenuForm {
+  const int TPals = 23; string typed; bool must, gate, gated, asleep, hudWas;
+  void LayPals() {
+    if (tool != TPals) return; string me = Pals.Name(); bool write = typed != null;
+    if (write) { Btn s = Make(sub, "\u0627\u062D\u0641\u0638", Skin.Accent, Look.Ink, 24, 40, 190, 150, 62, delegate { string n = Pals.Clean(typed); if (n.Length < 2) hint = "\u0627\u0643\u062A\u0628 \u062D\u0631\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644"; else { Pals.Name(n); typed = null; hint = "\u0635\u0627\u0631 \u064A\u0648\u0632\u0631\u0643 " + n; } Lay(); dirty = true; }); s.Name = "Save name"; }
+    else { Make(sub, me == "" ? "\u0633\u0648\u0651 \u064A\u0648\u0632\u0631" : "\u063A\u064A\u0651\u0631 \u0627\u0644\u064A\u0648\u0632\u0631", me == "" ? Skin.Accent : Look.Grey, me == "" ? Look.Ink : Look.White, 22, 40, 190, 180, 62, delegate { typed = me; Lay(); dirty = true; }).Name = "Make name"; }
+    if (me != "" && !write) {
+      Make(sub, "\u0627\u0646\u0633\u062E \u0643\u0648\u062F\u064A", Skin.Accent, Look.Ink, 25, 548, 284, 508, 66, delegate { try { Clipboard.SetText("GAME MENU: " + me + "  " + Pals.Code(me, Pals.Points(), Pals.Awards(), DateTime.Now)); hint = "\u0627\u0646\u062A\u0633\u062E. \u0627\u0631\u0633\u0644\u0647 \u0644\u0635\u0627\u062D\u0628\u0643 \u0641\u064A \u062F\u064A\u0633\u0643\u0648\u0631\u062F"; } catch { hint = "\u0645\u0627 \u0636\u0628\u0637"; } dirty = true; }).Name = "Copy code";
+      Make(sub, "\u0636\u064A\u0641 \u0635\u0627\u062D\u0628 \u0645\u0646 \u0643\u0648\u062F\u0647", Look.Mint, Look.Ink, 25, 24, 284, 508, 66, delegate { string t = ""; try { t = Clipboard.GetText(); } catch { } Pals.One o = Pals.Open(t); if (o == null) hint = "\u0627\u0646\u0633\u062E \u0643\u0648\u062F \u0635\u0627\u062D\u0628\u0643 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0647\u0646\u0627"; else if (string.Equals(o.Name, me, StringComparison.OrdinalIgnoreCase)) hint = "\u0647\u0630\u0627 \u0643\u0648\u062F\u0643 \u0623\u0646\u062A"; else { Pals.Add(o); hint = "\u0627\u0646\u0636\u0627\u0641 " + o.Name; } Lay(); dirty = true; }).Name = "Add friend";
+      List<Pals.One> l = Pals.All(); Pager(l.Count, 5); for (int i = 0; i < 5 && sheetNo * 5 + i < l.Count; i++) { string n = l[sheetNo * 5 + i].Name; Btn b = Make(sub, "\u0634\u064A\u0644\u0647", Look.Grey, Look.White, 20, 38, 366 + i * 66 + 8, 110, 44, delegate { Pals.Drop(n); hint = "\u0627\u0646\u0634\u0627\u0644 " + n; Lay(); dirty = true; }); b.Name = "Drop " + (i + 1); }
+    }
+  }
+  void DrawPals(Graphics g, ref string say) {
+    if (tool != TPals) return; string me = Pals.Name(); Rectangle r = Look.R(24, 172, 1032, 98); Card(g, r, true); bool write = typed != null;
+    Look.Text(g, write ? (typed == "" ? "\u0627\u0643\u062A\u0628 \u0627\u0644\u064A\u0648\u0632\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F" : typed) : me == "" ? "\u0645\u0627 \u0639\u0646\u062F\u0643 \u064A\u0648\u0632\u0631" : me, 34, Of(r, 420, 8, 590, 82), write && typed == "" ? Look.Muted : Look.White, Look.End, write || me == "" || Lang.Arabic(me));
+    if (me != "" && !write) Look.Text(g, mine + " \u0646\u0642\u0637\u0629", 28, Of(r, 210, 8, 200, 82), Look.Mint, Look.Mid, true); if (me == "" || write) { if (say == "") say = "\u064A\u0648\u0632\u0631 \u0628\u0633\u060C \u0628\u062F\u0648\u0646 \u0643\u0644\u0645\u0629 \u0633\u0631. \u0644\u0627 \u062A\u0643\u062A\u0628 \u0627\u0633\u0645\u0643 \u0627\u0644\u062D\u0642\u064A\u0642\u064A"; return; }
+    List<Pals.One> l = Pals.All(); for (int i = 0; i < 5 && sheetNo * 5 + i < l.Count; i++) { Pals.One o = l[sheetNo * 5 + i]; int over = sheetNo * 5 + i + 1 + (mine > o.Points ? 1 : 0); Rectangle q = Look.R(24, 366 + i * 66, 1032, 60); Card(g, q, false); Look.Disc(g, Of(q, 976, 10, 40, 40), over == 1 ? Look.Amber : Look.Grey); Look.Text(g, over.ToString(), 20, Of(q, 976, 10, 40, 40), over == 1 ? Look.Ink : Look.White, Look.Mid, false); Look.Text(g, o.Name, 25, Of(q, 560, 0, 400, 60), Look.White, Look.End, Lang.Arabic(o.Name)); Look.Text(g, o.Points + " \u0646\u0642\u0637\u0629", 23, Of(q, 380, 0, 170, 60), Look.Mint, Look.Mid, true); int d = Math.Max(0, (int)(DateTime.Now.Date - o.At.Date).TotalDays); Look.Text(g, d == 0 ? "\u0645\u0646 \u0627\u0644\u064A\u0648\u0645" : "\u0645\u0646 " + d + " \u064A\u0648\u0645", 17, Of(q, 170, 0, 200, 60), Look.Muted, Look.Mid, true); }
+    if (l.Count == 0) Look.Text(g, "\u0645\u0627 \u0623\u0636\u0641\u062A \u0623\u062D\u062F \u0644\u0644\u062D\u064A\u0646", 28, Look.R(24, 440, 1032, 80), Look.Muted, Look.Mid, true); if (say == "") say = "\u062A\u0628\u064A \u0646\u0642\u0627\u0637\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u061F \u062E\u0644\u0647 \u064A\u0631\u0633\u0644 \u0643\u0648\u062F\u0647 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629";
+  }
+  int mine;
+  bool TypeName(KeyPressEventArgs e) {
+    if (page != PSub || tool != TPals || typed == null || cover || hello) return false; if (e.KeyChar == '\b') { if (typed.Length > 0) typed = typed.Substring(0, typed.Length - 1); } else typed = Pals.Clean(typed + e.KeyChar); e.Handled = true; dirty = true; return true;
+  }
+
+  // ---- a newer version is there: first the update, then the rest
+  void Gate() {
+    if (!must || gate || gated || hello || cover || coverBusy) return; gate = true;
+    Cover("\u0641\u064A\u0647 \u062A\u062D\u062F\u064A\u062B \u062C\u062F\u064A\u062F", "\u062D\u062F\u0651\u062B \u0627\u0644\u0645\u0646\u064A\u0648 \u0639\u0634\u0627\u0646 \u062A\u0643\u0645\u0651\u0644", false, Look.Amber, null, "\u062A\u062D\u062F\u064A\u062B", delegate { gate = false; gated = true; Renew(); }, "\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u0646\u064A\u0648"); no = delegate { Close(); };   // if the update fails, he can still use this one until the next start
+  }
+
+  // ---- while a game is open the menu sleeps: no drawing, no net checks, least priority, memory given back
+  [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  void Rest(Game g) {
+    cover = false; quiet = false; WindowState = FormWindowState.Minimized; asleep = true; film.Stop(); Quit(); page = PHome; foreach (Bitmap b in shots.Values) b.Dispose(); shots.Clear(); Look.Forget(); Speak();
+    try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = ProcessPriorityClass.Idle; } catch { } GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); try { SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); } catch { } Session(g);
+  }
+  protected override void OnResize(EventArgs e) {
+    base.OnResize(e); if (!asleep || WindowState == FormWindowState.Minimized) return; asleep = false; try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = ProcessPriorityClass.Normal; } catch { } last = clock.Elapsed.TotalSeconds; dirty = true; film.Start();
+  }
+  // Something drawn over the game all the time costs pictures, so for ROB RUN both go away unless he chose otherwise in its profile.
+  void Bare(int[] v) {
+    int[] h = GameAim.Hud.Read(); if (v[0] != 1 && h[0] == 1) { h[0] = 0; GameAim.Hud.Write(h); hudWas = true; } if (v[1] != 1 && dot[3] == 1) { dot[3] = 0; GameAim.Dot.Write(dot); dotWas = true; }
+  }
+  bool dotWas;
+  static void Class(ProcessPriorityClass c) { try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = c; } catch { } }
+  void Undress() { if (!hudWas && !dotWas) return; Class(ProcessPriorityClass.Normal); if (hudWas) { hudWas = false; int[] h = GameAim.Hud.Read(); h[0] = 1; GameAim.Hud.Write(h); Helper(); } if (dotWas) { dotWas = false; dot[3] = 1; GameAim.Dot.Write(dot); if (!GameAim.Dot.Running()) Win.StartDot(self); } if (asleep) Class(ProcessPriorityClass.Idle); }   // what is started takes the priority of the one who starts it
 }
 
 static partial class Centre {
@@ -3899,7 +3975,33 @@ static partial class Lang { static readonly string[] Words = {
 "\u0627\u0644\u0633\u0631\u0639\u0629", "Speed",
 "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062C\u0647\u0627\u0632", "PC address",
 " GB \u0646\u0632\u0644   ", " GB down   ",
-" GB \u0631\u0641\u0639", " GB up" };
+" GB \u0631\u0641\u0639", " GB up",
+"\u0623\u0635\u062D\u0627\u0628\u064A", "Friends",
+"\u0633\u0648\u0651 \u064A\u0648\u0632\u0631", "Make a user name",
+"\u063A\u064A\u0651\u0631 \u0627\u0644\u064A\u0648\u0632\u0631", "Change name",
+"\u0627\u0643\u062A\u0628 \u062D\u0631\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644", "Type at least two letters",
+"\u0635\u0627\u0631 \u064A\u0648\u0632\u0631\u0643 ", "Your user name is ",
+"\u0627\u0646\u0633\u062E \u0643\u0648\u062F\u064A", "Copy my code",
+"\u0627\u0646\u062A\u0633\u062E. \u0627\u0631\u0633\u0644\u0647 \u0644\u0635\u0627\u062D\u0628\u0643 \u0641\u064A \u062F\u064A\u0633\u0643\u0648\u0631\u062F", "Copied. Send it to your friend on Discord",
+"\u0636\u064A\u0641 \u0635\u0627\u062D\u0628 \u0645\u0646 \u0643\u0648\u062F\u0647", "Add a friend from a code",
+"\u0627\u0646\u0633\u062E \u0643\u0648\u062F \u0635\u0627\u062D\u0628\u0643 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0647\u0646\u0627", "Copy your friend's code first, then press here",
+"\u0647\u0630\u0627 \u0643\u0648\u062F\u0643 \u0623\u0646\u062A", "This is your own code",
+"\u0627\u0646\u0636\u0627\u0641 ", "Added ",
+"\u0627\u0646\u0634\u0627\u0644 ", "Removed ",
+"\u0627\u0643\u062A\u0628 \u0627\u0644\u064A\u0648\u0632\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "Type the name on the keyboard",
+"\u0645\u0627 \u0639\u0646\u062F\u0643 \u064A\u0648\u0632\u0631", "You have no user name",
+" \u0646\u0642\u0637\u0629", " points",
+"\u064A\u0648\u0632\u0631 \u0628\u0633\u060C \u0628\u062F\u0648\u0646 \u0643\u0644\u0645\u0629 \u0633\u0631. \u0644\u0627 \u062A\u0643\u062A\u0628 \u0627\u0633\u0645\u0643 \u0627\u0644\u062D\u0642\u064A\u0642\u064A", "Only a name, no password. Do not use your real name",
+"\u0645\u0646 \u0627\u0644\u064A\u0648\u0645", "from today",
+"\u0645\u0646 ", "from ",
+"\u0645\u0627 \u0623\u0636\u0641\u062A \u0623\u062D\u062F \u0644\u0644\u062D\u064A\u0646", "No friends added yet",
+"\u062A\u0628\u064A \u0646\u0642\u0627\u0637\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u061F \u062E\u0644\u0647 \u064A\u0631\u0633\u0644 \u0643\u0648\u062F\u0647 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629", "Want his new points? Ask him to send his code again",
+"\u0641\u064A\u0647 \u062A\u062D\u062F\u064A\u062B \u062C\u062F\u064A\u062F", "There is a new update",
+"\u062D\u062F\u0651\u062B \u0627\u0644\u0645\u0646\u064A\u0648 \u0639\u0634\u0627\u0646 \u062A\u0643\u0645\u0651\u0644", "Update the menu to go on",
+"\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u0646\u064A\u0648", "Close the menu",
+"\u062A\u062D\u062F\u064A\u062B", "Update",
+"\u0646\u0633\u062E\u0629 17", "Version 17",
+"\u0623\u0635\u062D\u0627\u0628\u064A \u0648\u0627\u0644\u0646\u0642\u0627\u0637\u060C \u0648\u0631\u0648\u0628 \u0631\u0627\u0646 \u0628\u062F\u0648\u0646 \u0644\u0627\u0642 \u0627\u0644\u0645\u0646\u064A\u0648", "Friends and points, and ROB RUN without menu lag" };
 }
 
 public static class App {
@@ -4044,14 +4146,14 @@ public class Meter : IDisposable {
   [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr query);
   public volatile int Cpu = -1, Gpu = -1, Ram = -1, Ping = -1; long idle, all; IntPtr query, card; volatile bool done; readonly bool ping;
   public Meter(bool withPing) {
-    ping = withPing; Thread t = new Thread(Work); t.IsBackground = true; t.Start();
+    ping = withPing; Thread t = new Thread(Work); t.IsBackground = true; t.Priority = ThreadPriority.Lowest; t.Start();
   }
   void Work() {
     try { if (PdhOpenQueryW(null, IntPtr.Zero, out query) != 0 || PdhAddEnglishCounterW(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", IntPtr.Zero, out card) != 0) card = IntPtr.Zero; else PdhCollectQueryData(query); } catch { card = IntPtr.Zero; }
     for (int n = 0; !done; n++) {
       try { Mem m = new Mem(); m.Size = (uint)Marshal.SizeOf(typeof(Mem)); if (GlobalMemoryStatusEx(ref m)) Ram = (int)m.Load; } catch { }
       try { long i, k, u; if (GetSystemTimes(out i, out k, out u)) { long a = k + u; if (all > 0 && a > all) Cpu = (int)Math.Max(0, Math.Min(100, 100 - 100.0 * (i - idle) / (a - all) + 0.5)); idle = i; all = a; } } catch { }
-      if (n > 0) try { Gpu = Card(); } catch { Gpu = -1; }
+      if (n > 0 && n % 3 == 1) try { Gpu = Card(); } catch { Gpu = -1; }
       if (ping && n % 2 == 0) try { using (Ping p = new Ping()) { PingReply r = p.Send("1.1.1.1", 900); Ping = r != null && r.Status == IPStatus.Success ? (int)r.RoundtripTime : -1; } } catch { Ping = -1; }
       for (int i = 0; i < 10 && !done; i++) Thread.Sleep(100);
     }
@@ -4118,7 +4220,7 @@ public class HudForm : Form {
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
   [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
   readonly string self; readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer(); Meter meter; int fps = -1, heard; string shown = "", held = "";
-  public HudForm(string file) { self = file; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = Hud.Title; Size = new Size(1, 1); beat.Interval = 400; beat.Tick += delegate { Look(); }; beat.Start(); }
+  public HudForm(string file) { self = file; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = Hud.Title; Size = new Size(1, 1); beat.Interval = 700; beat.Tick += delegate { Look(); }; beat.Start(); }
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x08000000 | 8; return c; } }
   protected override void OnShown(EventArgs e) { base.OnShown(e); Look(); }
@@ -4127,7 +4229,7 @@ public class HudForm : Form {
     if (!Hud.Wanted()) { Close(); return; } int[] v = Hud.Read(), k = Hud.ReadKeys(); string keys = k[0] + " " + k[1] + " " + k[2];
     if (keys != held) { held = keys; for (int i = 0; i < 3; i++) { UnregisterHotKey(Handle, i + 1); if (k[i] != 0) RegisterHotKey(Handle, i + 1, (uint)(((k[i] & (int)Keys.Alt) != 0 ? 1 : 0) | ((k[i] & (int)Keys.Control) != 0 ? 2 : 0) | ((k[i] & (int)Keys.Shift) != 0 ? 4 : 0) | 0x4000), (uint)(k[i] & 0xFFFF)); } }
     if (v[0] == 0) { if (meter != null) { meter.Dispose(); meter = null; } if (shown != "") { shown = ""; Put(new Bitmap(1, 1, PixelFormat.Format32bppPArgb), 0, 0); } return; }
-    if (meter == null) meter = new Meter(true); if (++heard > 8) fps = -1;
+    if (meter == null) meter = new Meter(true); if (++heard > 6) fps = -1;
     int[] n = { fps, meter.Cpu, meter.Gpu, meter.Ram, meter.Ping }; Rectangle s = Screen.PrimaryScreen.Bounds; string now = string.Join(" ", Array.ConvertAll<int, string>(v, Convert.ToString)) + "|" + string.Join(" ", Array.ConvertAll<int, string>(n, Convert.ToString)) + s; if (now == shown) return; shown = now;
     Bitmap b = Hud.Draw(v, Math.Max(1f, s.Height / 1080f), n) ?? new Bitmap(1, 1, PixelFormat.Format32bppPArgb); int gap = 14; Put(b, v[2] % 2 == 0 ? s.X + gap : s.Right - b.Width - gap, v[2] < 2 ? s.Y + gap : s.Bottom - b.Height - gap); SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
   }
