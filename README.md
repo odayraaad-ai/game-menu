@@ -1,0 +1,66 @@
+# GAME MENU
+
+A free game launcher for Windows 10 and 11, made for me and my friends.
+Discord: **8go6**
+
+[العربية تحت](#العربية)
+
+## What it does
+
+- Opens games (Roblox, Rocket League, Fortnite, ROB RUN, For Honor and others found in Steam and Epic) through their own launcher or shortcut.
+- Before a game opens it closes the browser, and with some tweaks other heavy background programs too.
+- Applies Windows tweaks when you press a button. The old values are saved first, and each tweak has an undo button.
+- Shows information about the PC: hardware, drivers, errors, network.
+- Optional extras, off until you turn them on: an FPS / CPU / GPU / RAM / ping counter, and an aim dot.
+- Sleeps while a game is running, so it uses almost no processor time.
+
+## What it does not do
+
+- It does **not** change any ROB RUN or For Honor files.
+- It does **not** read or write the memory of any game, and it does not inject anything into a game.
+- It has **no** macros, scripts or automatic input. It never plays for you.
+- It does **not** turn off antivirus, the firewall or Windows Update. One tweak only pauses search indexing and background downloads when a game opens, and they come back after a restart.
+- It has **no** accounts and asks for no passwords.
+
+## Good to know
+
+- **Settings files of other games:** for Roblox, Fortnite and Rocket League, the menu can change the game's own settings file (graphics and frame limit), when you press a button or when you chose it for that game. You can undo it.
+- **Counter and aim dot:** each is drawn by its own small window on top of the screen. The FPS number comes from Windows event tracing, not from the game. When ROB RUN is opened from the menu, both are hidden unless you turned them on in that game's profile.
+- **Administrator:** the big tweaks, the FPS number and the restore point ask for administrator rights. The menu itself runs without them.
+- **Network:** it pings `1.1.1.1`, checks this repository for updates, and some pages (such as the DNS test and website status) contact other sites when you open them. It does not send your personal data anywhere.
+- **Updates:** a new version is installed only if its SHA-256 matches `version.txt`.
+- **No official approval:** this project is not made or approved by any of these games. Follow each game's rules.
+
+## Use
+
+Download `GAME_MENU.bat` and open it. The whole program is in that one file, so anyone can read it.
+
+To undo everything: press **Undo** on the tweaks you turned on, then delete the file.
+
+---
+
+<div dir="rtl">
+
+## العربية
+
+منيو ألعاب مجاني لويندوز 10 و 11، سويته لي ولأصحابي.
+
+**وش يسوي**
+- يفتح الألعاب من Steam و Epic أو من اختصارها.
+- يسكّر المتصفح قبل اللعبة، ومع بعض التويكات يسكّر برامج ثقيلة ثانية.
+- يطبّق تويكات للويندوز إذا ضغطت، ويحفظ القديم أول، ولكل تويك زر رجوع.
+- يعرض معلومات الجهاز.
+- فيه عداد ونقطة إيم، طافيين لين تشغّلهم.
+
+**وش ما يسوي**
+- ما يغيّر ملفات ROB RUN ولا For Honor.
+- ما يقرا ولا يغيّر ذاكرة أي لعبة، وما يدخل فيها شي.
+- ما فيه ماكرو ولا شي يلعب عنك.
+- ما يطفي الحماية ولا الجدار الناري ولا تحديث ويندوز.
+- ما فيه حسابات ولا كلمات سر.
+
+**انتبه**
+- في روبلوكس وفورت نايت وروكيت ليق يقدر يغيّر ملف الإعدادات حق اللعبة إذا طلبت، ويرجع.
+- المنيو مو من شركات الألعاب ولا موافقين عليه رسمياً. اتبع قوانين كل لعبة.
+
+</div>
