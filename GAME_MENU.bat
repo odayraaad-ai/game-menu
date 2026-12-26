@@ -23,6 +23,7 @@ exit /b
 #   new-off : puts back exactly what new-on changed
 #   low-, mid-, top-, lap-, wlp-, ram-, cpu- with on or off : the tweak for one kind of PC (very weak, middle, strong, laptop, weak laptop, little memory, weak processor); one of them at a time
 #   aim     : the aim dot, in its own small process (the part after the AIM marker)
+#   hud     : the numbers over the game and the keys, the same way; fps = counts pictures a second from Windows' own event list, as administrator, and changes nothing
 # Every old setting is saved before it is changed. It never touches ROB RUN's
 # files; for the other games it sets their own settings file, only on a press, with a way back. It deletes nothing personal, downloads nothing, and leaves Windows security,
 # Windows Update and OneDrive on.
@@ -672,9 +673,20 @@ function Start-Tweak([string]$Mode) {
 
 # ---------------------------------------------------------------- start
 $AimMark = '#=='+'AIM==#'
-if ($env:GM_MODE -eq 'aim') {
+if ($env:GM_MODE -eq 'point') {   # a restore point of Windows itself, checked by looking for it afterwards
+  $bad = 1
+  try {
+    $before = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue | ForEach-Object { $_.SequenceNumber })
+    Checkpoint-Computer -Description 'GAME MENU' -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue
+    if (@(Get-ComputerRestorePoint | Where-Object { $before -notcontains $_.SequenceNumber }).Count -gt 0) { $bad = 0 }
+  } catch { }
+  $dir = Join-Path $env:ProgramData 'GAME_MENU'; [void][IO.Directory]::CreateDirectory($dir)
+  if ($env:GM_RUN -match '^\d+$') { [IO.File]::WriteAllLines((Join-Path $dir 'result.txt'), @("run=$env:GM_RUN", "failed=$bad", 'restart=0')) }
+  return
+}
+if ($env:GM_MODE -match '^(aim|hud|fps)$') {
   Add-Type -TypeDefinition $GmCode.Substring($GmCode.IndexOf($AimMark) + $AimMark.Length) -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -IgnoreWarnings
-  [GameAim.Overlay]::Run()
+  if ($env:GM_MODE -eq 'aim') { [GameAim.Overlay]::Run() } elseif ($env:GM_MODE -eq 'hud') { [GameAim.Hud]::Run($env:GM_SELF) } else { [GameAim.Count]::Run() }
   return
 }
 if ($env:GM_MODE -notmatch '^((new|low|mid|top|lap|wlp|ram|cpu)-)?(on|off)$') {
@@ -797,10 +809,12 @@ public class Game {
 // ------------------------------------------------------------------ look
 static class Look {
   public static readonly Color White = Color.FromArgb(0xF3, 0xF6, 0xFF), Muted = Color.FromArgb(0xB4, 0xC2, 0xDE), Ink = Color.FromArgb(0x07, 0x14, 0x1C),
-    Coral = Color.FromArgb(0xFF, 0x7A, 0x59), Amber = Color.FromArgb(0xFF, 0xC9, 0x4D), Mint = Color.FromArgb(0x6F, 0xE0, 0xA8), Grey = Color.FromArgb(0x3A, 0x4B, 0x6B), Edge = Color.FromArgb(46, 190, 210, 255);
+    Coral = Color.FromArgb(0xFF, 0x7A, 0x59), Amber = Color.FromArgb(0xFF, 0xC9, 0x4D), Mint = Color.FromArgb(0x6F, 0xE0, 0xA8), Grey = Color.FromArgb(0x3A, 0x4B, 0x6B);
+  public static Color Edge = Color.FromArgb(46, 190, 210, 255);
   public static float K = 1f;
   public static int S(double v) { return (int)Math.Round(v * K); }
-  public static Rectangle R(double x, double y, double w, double h) { return new Rectangle(S(x), S(y), S(w), S(h)); }
+  public static int Ox = 216;   // the page starts to the right of the list
+  public static Rectangle R(double x, double y, double w, double h) { return new Rectangle(S(x + Ox), S(y), S(w), S(h)); }
   static readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
   public static Font F(int px) { Font f; if (!fonts.TryGetValue(px, out f)) { f = new Font("Segoe UI", px * K, FontStyle.Bold, GraphicsUnit.Pixel); fonts[px] = f; } return f; }
   public static Color Tone(char t) { return t == 'o' ? Coral : t == 'l' ? Amber : Mint; }
@@ -1072,7 +1086,7 @@ static class Win {
     } catch { }
     return honor;
   }
-  static string Part(string text, string name) { System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(text, "\"" + name + "\"\\s*:\\s*\"([^\"]*)\""); return m.Success && m.Groups[1].Value.Length > 0 ? m.Groups[1].Value.Replace("\\\\", "\\") : null; }
+  public static string Part(string text, string name) { System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(text, "\"" + name + "\"\\s*:\\s*\"([^\"]*)\""); return m.Success && m.Groups[1].Value.Length > 0 ? m.Groups[1].Value.Replace("\\\\", "\\") : null; }
 
   // ---- how many pictures a second the main screen shows
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Mode {
@@ -1086,6 +1100,9 @@ static class Win {
   static bool Read(int index, ref Mode m) { m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); return EnumDisplaySettings(Screen.PrimaryScreen.DeviceName, index, ref m); }
   public static int Rate() { Mode m = new Mode(); return Read(-1, ref m) && m.Hz >= 30 ? m.Hz : 0; }
   // The fastest one Windows lists for this screen at the size it has now.
+  public static List<int> Rates() {   // every speed this screen offers at the size it has now
+    List<int> l = new List<int>(); Mode now = new Mode(), m = new Mode(); if (!Read(-1, ref now)) return l; for (int i = 0; i < 9999 && Read(i, ref m); i++) if (m.Width == now.Width && m.Height == now.Height && (m.Flags & 2) == 0 && m.Hz >= 50 && !l.Contains(m.Hz)) l.Add(m.Hz); l.Sort(); l.Reverse(); return l;
+  }
   public static int BestRate() {
     Mode now = new Mode(), m = new Mode(); if (!Read(-1, ref now)) return 0;
     int best = now.Hz;
@@ -1462,7 +1479,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 12;
+  public const int Version = 13;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -1543,7 +1560,7 @@ static class Knight {
 }
 
 // ------------------------------------------------------------------ the window
-public class MenuForm : Form {
+public partial class MenuForm : Form {
   const int W = 1080, H = 788, TileW = 196, TileH = 496, TileY = 114, Top0 = 104, NewY = 112, CheckY = 716, PHome = 0, PGame = 1, PAim = 2, PTweak = 3;
   readonly string self, data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
   readonly Game[] games = Game.All(GameAim.Dot.Running()); readonly Icon[] icons; readonly Slab frame, ui; readonly Storm storm; readonly Stopwatch clock = Stopwatch.StartNew(); double last, cost;
@@ -1558,16 +1575,16 @@ public class MenuForm : Form {
 
   public MenuForm(string selfPath) {
     self = selfPath; Rectangle area = Screen.PrimaryScreen.WorkingArea;
-    using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Look.K = Math.Min(g.DpiX / 96f, Math.Min(area.Width / (float)W, area.Height / (float)H));
+    using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Look.K = Math.Min(g.DpiX / 96f * (float)Skin.Sizes[Skin.Now[3]], Math.Min(area.Width / (float)(W + Side), area.Height / (float)H));
     Text = "GAME MENU"; try { Icon = Badge.Window(); } catch { } FormBorderStyle = FormBorderStyle.None; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; BackColor = Color.FromArgb(6, 9, 16);
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
-    StartPosition = FormStartPosition.Manual; ClientSize = new Size(Look.S(W), Look.S(H)); Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
+    StartPosition = FormStartPosition.Manual; ClientSize = new Size(Look.S(W + Side), Look.S(H)); Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
     frame = new Slab(ClientSize.Width, ClientSize.Height); ui = new Slab(ClientSize.Width, ClientSize.Height); storm = new Storm(ClientSize.Width, ClientSize.Height, Look.K);
     icons = new Icon[games.Length]; for (int i = 0; i < games.Length; i++) { icons[i] = Win.IconOf(games[i].Shortcut(), Look.S(124)) ?? Win.IconOf(games[i].Picture, Look.S(124)); if (icons[i] == null && games[i].Name == "For Honor") try { using (Bitmap k = Knight.Draw(Look.S(124))) icons[i] = Icon.FromHandle(k.GetHicon()); } catch { } }
 
     Make(top, "\u00D7", Look.Grey, Look.White, 34, 24, 26, 52, 52, delegate { Close(); }).Name = "Close"; Make(top, "\u2013", Look.Grey, Look.White, 22, 84, 26, 52, 52, delegate { WindowState = FormWindowState.Minimized; }).Name = "Minimize"; foreach (Btn b in top) b.Arabic = false;
     renew = Make(home, "\u062A\u062D\u062F\u064A\u062B", Look.Amber, Look.Ink, 34, W / 2 - 210, 626, 420, 74, delegate { Renew(); }); renew.Name = "Update"; renew.Show = false;
-    Tab("\u0627\u0644\u0623\u0644\u0639\u0627\u0628", 0, PHome, "Games"); Tab("\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", 1, PTweak, "Tweaks"); Tab("\u0627\u0644\u0625\u064A\u0645", 2, PAim, "Aim");
+    BuildSide(); sizeWas = Skin.Now[3]; BuildTools(); Dress();
     for (int i = 0; i < games.Length; i++) {
       Game g = games[i]; int x = TileX(i);
       Make(home, "\u0627\u0644\u0639\u0628", Look.Mint, Look.Ink, 34, x + 14, TileY + 298, TileW - 28, 94, delegate { Launch(g); }).Name = "Play " + g.Name;
@@ -1597,15 +1614,14 @@ public class MenuForm : Form {
     count.Interval = 1000; count.Tick += delegate { if (--left > 0) { small = LeftText(); dirty = true; } else { Action a = no; if (a != null) a(); } };
     film.Interval = 30; film.Tick += delegate { Film(); };
     dotLive = GameAim.Dot.Running(); RefreshTweak(); DotButtons(); Judge(Win.Memory()); Film(); film.Start();
-    Shown += delegate { IntPtr con = Win.GetConsoleWindow(); if (con != IntPtr.Zero) Win.ShowWindow(con, 0); Activate(); Watch(); News(); try { Badge.Settle(self); } catch { } };
-    FormClosed += delegate { closing = true; film.Stop(); if (trying) Win.SetRate(oldRate, false); };
+    Shown += delegate { IntPtr con = Win.GetConsoleWindow(); if (con != IntPtr.Zero) Win.ShowWindow(con, 0); Activate(); Watch(); News(); Helper(); try { Badge.Settle(self); } catch { } };
+    FormClosed += delegate { closing = true; Quit(); film.Stop(); if (trying) Win.SetRate(oldRate, false); };
   }
   static int TileX(int i) { return W - 24 - TileW - i * (TileW + 13); }   // first game on the right
-  void Tab(string text, int place, int to, string name) { Btn b = Make(top, text, Look.Grey, Look.White, 23, W - 24 - 142 - place * 150, 24, 142, 56, delegate { page = to; Speak(); }); b.Name = name; b.Art = DrawTab; }
   Btn Make(List<Btn> to, string text, Color fill, Color ink, int px, int x, int y, int w, int h, Action act) { Btn b = new Btn(); b.Text = text; b.Fill = fill; b.Ink = ink; b.Px = px; b.R = Look.R(x, y, w, h); b.Do = act; to.Add(b); return b; }
 
   // ---------------------------------------------------------------- pressing
-  internal List<Btn> Active() { List<Btn> a = new List<Btn>(); if (hello) return a; if (cover) a.AddRange(asks); else { a.AddRange(top); a.AddRange(page == PHome ? home : page == PGame ? sheet : page == PTweak ? tweaks : aim); } return a.FindAll(delegate(Btn b) { return b.Show; }); }
+  internal List<Btn> Active() { List<Btn> a = new List<Btn>(); if (hello) return a; if (cover) a.AddRange(asks); else { a.AddRange(top); a.AddRange(page == PHome ? home : page == PGame ? sheet : page == PTweak ? tweaks : page == PTool ? hub : page == PSub ? sub : aim); } return a.FindAll(delegate(Btn b) { return b.Show; }); }
   Btn At(Point p) { foreach (Btn b in Active()) if (b.R.Contains(p)) return b; return null; }
   void Over(Btn b) { if (b == over) return; over = b; Cursor = b != null && b.On ? Cursors.Hand : Cursors.Default; dirty = true; }
   protected override void OnMouseMove(MouseEventArgs e) { Over(At(e.Location)); base.OnMouseMove(e); }
@@ -1619,7 +1635,7 @@ public class MenuForm : Form {
     if (hello) { Welcome(); return true; }
     if (k == Keys.Tab || k == (Keys.Tab | Keys.Shift)) { List<Btn> a = Active(); if (a.Count > 0) { int i = a.IndexOf(focus); focus = a[(i + (k == Keys.Tab ? 1 : a.Count - 1) + (i < 0 && k != Keys.Tab ? 1 : 0)) % a.Count]; dirty = true; } return true; }
     if (k == Keys.Enter || k == Keys.Space) { if (focus != null && Active().Contains(focus) && focus.On) focus.Do(); return true; }
-    if (k == Keys.Escape && !coverBusy && !trying) { if (cover) { Action a = no; if (a != null) a(); else Hide(true); } else if (page != PHome) { page = PHome; Speak(); } return true; }
+    if (k == Keys.Escape && !coverBusy && !trying) { if (cover) { Action a = no; if (a != null) a(); else Hide(true); } else if (page == PSub) sub[0].Do(); else if (page != PHome) { page = PHome; Speak(); } return true; }
     return base.ProcessDialogKey(k);
   }
   void News() { Thread t = new Thread(delegate() { while (!closing) { int n = Newer.Check(); if (n >= 0) Later(delegate { renew.Show = n == 1; latest = n == 0; dirty = true; }); if (n == 1) return; for (int i = 0; i < 1200 && !closing; i++) Thread.Sleep(500); } }); t.IsBackground = true; t.Start(); }
@@ -1669,7 +1685,7 @@ public class MenuForm : Form {
       if (t > 0.45 && !struck) { struck = true; storm.Strike(); } if (t > HelloEnd) Welcome();
     }
     if (dirty) { dirty = false; Page(); }
-    storm.Paint(frame, dt); if (hello) BlendHello(t); else ui.Over(frame.Dc, 0, 0, frame.W, frame.H, 0, 0, (int)(255 * Math.Max(0, Math.Min(1, (now - turned) / 0.35)))); storm.Splash(frame, cover || hello ? none : page == PHome ? plates : page == PTweak ? cards : none, dt); Slab.GdiFlush();
+    storm.Paint(frame, dt); if (tint != null) tint.Over(frame.Dc, 0, 0, frame.W, frame.H, 0, 0, 255); if (hello) BlendHello(t); else ui.Over(frame.Dc, 0, 0, frame.W, frame.H, 0, 0, (int)(255 * Math.Max(0, Math.Min(1, (now - turned) / 0.35)))); storm.Splash(frame, cover || hello ? none : page == PHome ? plates : page == PTweak ? cards : none, dt); Slab.GdiFlush(); Shine(); Slab.GdiFlush();
     if (IsHandleCreated) using (Graphics g = CreateGraphics()) Throw(g);
     cost = cost * 0.95 + (clock.Elapsed.TotalSeconds - now) * 0.05; int want = quiet ? 220 : cost > 0.022 ? 62 : 30; if (film.Interval != want) film.Interval = want;   // a slow PC gets fewer pictures, and a starting game nearly none
   }
@@ -1677,13 +1693,13 @@ public class MenuForm : Form {
     Graphics g = ui.G; g.CompositingMode = CompositingMode.SourceCopy; g.Clear(Color.Transparent); g.CompositingMode = CompositingMode.SourceOver; g.SmoothingMode = SmoothingMode.AntiAlias;
     if (hello) DrawHello(g); else if (cover) DrawCover(g);
     else {
-      Pill(g, 156, "\u0627\u0644\u0646\u062A: " + net, netColor, 250); Pill(g, 418, "\u0627\u0644\u0631\u0627\u0645: " + (ram > 0 ? ram + "%" : "..."), ram >= 85 ? Look.Coral : ram >= 70 ? Look.Amber : Look.Mint, 180);
-      if (page == PHome) DrawHome(g); else if (page == PGame) DrawSheet(g); else if (page == PTweak) DrawTweaks(g); else DrawAim(g);
+      DrawSideBack(g); Pill(g, 146, "\u0627\u0644\u0646\u062A: " + net, netColor, 180); Pill(g, 334, "\u0627\u0644\u0631\u0627\u0645: " + (ram > 0 ? ram + "%" : "..."), ram >= 85 ? Look.Coral : ram >= 70 ? Look.Amber : Look.Mint, 122);
+      if (page == PHome) DrawHome(g); else if (page == PGame) DrawSheet(g); else if (page == PTweak) DrawTweaks(g); else if (page == PTool) DrawHub(g); else if (page == PSub) DrawSub(g); else DrawAim(g);
     }
     foreach (Btn b in Active()) b.Draw(g, b == over && b.On, b == held && b == over, b == focus);
     g.Flush(); Slab.GdiFlush();
   }
-  static void Pill(Graphics g, int x, string text, Color c, int w) { Look.Glass(g, Look.R(x, 26, w, 52), 14); Look.Disc(g, Look.R(x + w - 34, 43, 18, 18), c); Look.Text(g, text, 20, Look.R(x + 12, 26, w - 56, 52), Look.White, Look.End, true); }
+  static void Pill(Graphics g, int x, string text, Color c, int w) { Look.Glass(g, Look.R(x, 26, w, 52), 14); Look.Disc(g, Look.R(x + w - 28, 43, 18, 18), c); Look.Text(g, text, 19, Look.R(x + 6, 26, w - 40, 52), Look.White, Look.End, true); }
   void DrawPicture(Graphics g, Game game, Rectangle r) {
     Icon icon = icons[Array.IndexOf(games, game)]; if (icon != null) { using (Bitmap b = icon.ToBitmap()) g.DrawImage(b, r); return; }
     Look.Disc(g, r, Color.FromArgb(200, 8, 12, 22)); Look.Text(g, game.Name.Substring(0, 1), 46, r, Look.White, Look.Mid, false);
@@ -1693,18 +1709,7 @@ public class MenuForm : Form {
     Look.Glass(g, r, 20); Rectangle h = new Rectangle(r.X, r.Y, r.Width, Look.S(head)); Region was = g.Clip;
     using (GraphicsPath p = Look.Round(new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), Look.S(20))) using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(h.X, h.Y - 1, h.Width, h.Height + 2), Color.FromArgb(235, game.Color), Color.FromArgb(70, game.Color), LinearGradientMode.Vertical)) { g.SetClip(h); g.FillPath(b, p); g.Clip = was; }
   }
-  void DrawTab(Graphics g, Btn b) {
-    int to = b.Name == "Games" ? PHome : b.Name == "Tweaks" ? PTweak : PAim; bool on = page == to || page == PGame && to == PHome; Rectangle r = b.R;
-    if (on) Look.Fill(g, r, 16, Look.White); else Look.Glass(g, r, 16); Color c = on ? Look.Ink : Look.White;
-    Look.Text(g, b.Text, 22, new Rectangle(r.X + Look.S(8), r.Y, r.Width - Look.S(52), r.Height), c, Look.Mid, true); float x = r.Right - Look.S(26), y = r.Y + r.Height / 2f, u = Look.K;
-    using (Pen p = new Pen(c, 2.6f * u)) using (SolidBrush s = new SolidBrush(c)) {
-      p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
-      if (to == PHome) { using (GraphicsPath q = Look.Round(new RectangleF(x - 13 * u, y - 8 * u, 26 * u, 17 * u), 8 * u)) g.DrawPath(p, q); g.DrawLine(p, x - 7.5f * u, y, x - 2.5f * u, y); g.DrawLine(p, x - 5 * u, y - 2.5f * u, x - 5 * u, y + 2.5f * u); g.FillEllipse(s, x + 3 * u, y - 2 * u, 4.4f * u, 4.4f * u); }
-      else if (to == PTweak) g.FillPolygon(s, new PointF[] { new PointF(x + 3 * u, y - 14 * u), new PointF(x - 8 * u, y + 2 * u), new PointF(x - 0.5f * u, y + 2 * u), new PointF(x - 4 * u, y + 14 * u), new PointF(x + 8 * u, y - 3 * u), new PointF(x + 1 * u, y - 3 * u) });
-      else { g.DrawEllipse(p, x - 9 * u, y - 9 * u, 18 * u, 18 * u); g.DrawLine(p, x - 13 * u, y, x - 5 * u, y); g.DrawLine(p, x + 5 * u, y, x + 13 * u, y); g.DrawLine(p, x, y - 13 * u, x, y - 5 * u); g.DrawLine(p, x, y + 5 * u, x, y + 13 * u); }
-    }
-  }
-  void Foot(Graphics g) { Look.Glass(g, Look.R(24, CheckY, W - 48, 48), 14); Look.Disc(g, Look.R(W - 24 - 40, CheckY + 15, 18, 18), checkColor); Look.Text(g, "\u0641\u062D\u0635 \u0627\u0644\u062C\u0647\u0627\u0632: " + check, 20, Look.R(240, CheckY, W - 248 - 72, 48), Look.White, Look.End, true); if (latest) Look.Text(g, "\u0622\u062E\u0631 \u0646\u0633\u062E\u0629", 20, Look.R(70, CheckY, 150, 48), Look.Muted, Look.Start, true); if (latest) { Rectangle t = Look.R(40, CheckY + 13, 22, 22); Look.Disc(g, t, Look.Mint); Tick(g, t, Look.Ink); } }
+  void Foot(Graphics g) { Look.Glass(g, Look.R(24, CheckY, W - 48, 48), 14); Look.Disc(g, Look.R(W - 24 - 40, CheckY + 15, 18, 18), checkColor); Look.Text(g, "\u0641\u062D\u0635 \u0627\u0644\u062C\u0647\u0627\u0632: " + check, 20, Look.R(240, CheckY, W - 248 - 72, 48), Look.White, Look.End, true); }
   void DrawHome(Graphics g) {
     for (int i = 0; i < games.Length; i++) {
       int x = TileX(i); Plate(g, games[i], Look.R(x, TileY, TileW, TileH), 208); DrawPicture(g, games[i], Look.R(x + (TileW - 124) / 2, TileY + 42, 124, 124)); Look.Text(g, games[i].Name, 25, Look.R(x + 8, TileY + 222, TileW - 16, 56), Look.White, Look.Mid, false);
@@ -1772,11 +1777,15 @@ public class MenuForm : Form {
   }
   // ---- the start: his words, his Discord name and the pictures of the games, one after the other
   const double HelloEnd = 5.2;
-  Rectangle HelloPart(int i) {
+  Rectangle HelloPart(int i) { int was = Look.Ox; Look.Ox = Side / 2; try { return HelloIn(i); } finally { Look.Ox = was; } }
+  Rectangle HelloIn(int i) {
     if (i == 0) return Look.R(0, 88, W, 178); if (i == 1) return Look.R(0, 266, W, 104); if (i == 2) return Look.R(W / 2 - 190, 388, 380, 78);
     int n = games.Length, all = n * 152 + (n - 1) * 16; return Look.R((W + all) / 2 - 152 - (i - 3) * 168, 514, 152, 152);
   }
   void DrawHello(Graphics g) {
+    Look.Ox = Side / 2; try { DrawHelloIn(g); } finally { Look.Ox = Side; }
+  }
+  void DrawHelloIn(Graphics g) {
     Glow(g, "\u0646\u0648\u0631\u062A", 124, 88, 178, Look.White); Glow(g, "\u0644\u0627 \u062A\u0646\u0633\u0649 \u0627\u0644\u0635\u0644\u0627\u0629 \u0639\u0644\u0649 \u0627\u0644\u0646\u0628\u064A", 64, 266, 104, Look.Amber);
     Rectangle c = HelloPart(2); Look.Fill(g, c, 39, Color.FromArgb(240, 84, 98, 236)); Look.Line(g, c, 39, Color.FromArgb(190, 206, 214, 255), Math.Max(1f, 2f * Look.K)); Look.Text(g, "Discord:  8go6", 34, c, Look.White, Look.Mid, false);
     for (int i = 0; i < games.Length; i++) {
@@ -1854,11 +1863,12 @@ public class MenuForm : Form {
     if (coverColor == Look.Coral) using (Pen p = new Pen(Look.Ink, r.Width * .1f)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawLine(p, at(.5, .24), at(.5, .56)); g.DrawLine(p, at(.5, .75), at(.5, .755)); } else Tick(g, r, Look.Ink);
   }
   void DrawCover(Graphics g) {
-    using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 3, 5, 11))) g.FillRectangle(b, 0, 0, ui.W, ui.H);
+    Look.Ox = Side / 2; using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 3, 5, 11))) g.FillRectangle(b, 0, 0, ui.W, ui.H);
     Rectangle pic = Look.R((W - 128) / 2, 176, 128, 128); Look.Disc(g, pic, coverColor);
     if (coverIcon != null) using (Bitmap b = coverIcon.ToBitmap()) g.DrawImage(b, Look.R((W - 76) / 2, 202, 76, 76)); else Sign(g, pic);
     Look.Text(g, big, 42, Look.R(20, 330, W - 40, 70), Look.White, Look.Mid, true); Look.Text(g, small, 25, Look.R(20, 398, W - 40, 50), Look.Muted, Look.Mid, true);
     if (coverBusy) for (int i = 0; i < 3; i++) Look.Disc(g, Look.R(W / 2 - 44 + i * 34, 466, 20, 20), i < dots ? Look.White : Look.Grey);
+    Look.Ox = Side;
   }
 
   // ---------------------------------------------------------------- actions
@@ -1907,8 +1917,8 @@ public class MenuForm : Form {
 
   void Cover(string bigText, string smallText, bool busy, Color color, Icon icon, string yesText, Action onYes, string noText) {
     big = bigText; small = smallText; coverBusy = busy; coverColor = color; coverIcon = icon; yes = onYes; no = null; dots = 0; coverYes.Show = yesText != null; coverNo.Show = noText != null;
-    if (yesText != null) { coverYes.Text = yesText; coverYes.R = Look.R(noText != null ? 560 : 390, 516, 300, 76); } if (noText != null) { coverNo.Text = noText; coverNo.R = Look.R(yesText != null ? 220 : 390, 516, 300, 76); }
-    cover = true; Speak();
+    Look.Ox = Side / 2; if (yesText != null) { coverYes.Text = yesText; coverYes.R = Look.R(noText != null ? 560 : 390, 516, 300, 76); } if (noText != null) { coverNo.Text = noText; coverNo.R = Look.R(yesText != null ? 220 : 390, 516, 300, 76); }
+    Look.Ox = Side; cover = true; Speak();
   }
   void Later(Action a) { try { if (!closing && IsHandleCreated) BeginInvoke(a); } catch (InvalidOperationException) { } }
   void Say(string text) { Later(delegate { small = text; dirty = true; }); }
@@ -1972,19 +1982,20 @@ public class MenuForm : Form {
 
   void Launch(Game g) {
     if (g.Name == "For Honor") { g.Url = Win.Honor()[0]; g.NeedsEpic = g.Url != null && g.Url.StartsWith("com.epic"); if (g.Url == null && g.Shortcut() == null) { Cover("\u0645\u0627 \u0644\u0642\u064A\u062A " + g.Name, "\u0646\u0632\u0651\u0644 \u0627\u0644\u0644\u0639\u0628\u0629 \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0627\u0644\u0639\u0628", false, Look.Coral, null, null, null, "\u0631\u062C\u0648\u0639"); return; } }
-    Cover("\u0646\u0641\u062A\u062D " + g.Name, "\u0646\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0648\u0646\u0641\u0636\u064A \u0627\u0644\u0631\u0627\u0645", true, g.Color, icons[Array.IndexOf(games, g)], null, null, null);
+    Cover("\u0646\u0641\u062A\u062D " + g.Name, "\u0646\u0633\u0643\u0651\u0631 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0648\u0646\u0641\u0636\u064A \u0627\u0644\u0631\u0627\u0645", true, g.Color, IconFor(g), null, null, null);
+    int[] own = Ready(g); bool web = own[2] == 1;
     quiet = true;   // the storm nearly stops, so the PC is free for the game
     Thread t = new Thread(delegate() {
       bool strong = Has("NEW_TWEAK");
       // Browsers are asked politely, so they keep their tabs for next time.
-      Win.End(false, Browsers);
+      if (!web) Win.End(false, Browsers);
       if (g.Name != "Roblox") Win.End(false, "RobloxPlayerBeta");
       // Epic keeps downloading in the background, so it only stays for its own games.
       if (!g.NeedsEpic) Win.End(true, "EpicGamesLauncher");
       if (strong) {
         Say("\u0646\u0633\u0643\u0651\u0631 \u0643\u0644 \u0628\u0631\u0646\u0627\u0645\u062C \u062B\u0642\u064A\u0644");
         Win.End(false, Heavy); Win.End(true, g.Keeps == null ? Extras : Array.FindAll(Extras, delegate(string x) { return Array.IndexOf(g.Keeps, x) < 0; })); Thread.Sleep(2500);
-        Win.EndHidden(Browsers); Win.EndHidden(Heavy); Win.Quiet();
+        if (!web) Win.EndHidden(Browsers); Win.EndHidden(Heavy); Win.Quiet();
       }
       Say("\u0646\u0648\u0642\u0641 \u0634\u063A\u0644 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0641\u064A \u0627\u0644\u062E\u0644\u0641\u064A\u0629");
       if (Has("GAME_MENU")) Win.Run("schtasks.exe", "/Run /TN \"GAME_MENU pause\"", 4000);
@@ -2001,7 +2012,7 @@ public class MenuForm : Form {
   }
   static bool Open(string what) {
     if (what == null) return false;
-    try { ProcessStartInfo i = new ProcessStartInfo(what); i.UseShellExecute = true; Process.Start(i); return true; } catch { return false; }
+    try { ProcessStartInfo i = new ProcessStartInfo(what); i.UseShellExecute = true; if (what.IndexOf("://") < 0 && File.Exists(what)) i.WorkingDirectory = Path.GetDirectoryName(what); Process.Start(i); return true; } catch { return false; }
   }
 
   bool Has(string pack) { return File.Exists(Path.Combine(Path.Combine(data, pack), "backup.txt")); }
@@ -2015,10 +2026,12 @@ public class MenuForm : Form {
     for (int i = 0; i < Kinds.Length; i++) { bool k = Has("KIND_" + Kinds[i].ToUpper()); Light(kindOn[i], k && faster == 0, !k ? "\u0634\u063A\u0651\u0644" : faster > 0 ? "\u0627\u0631\u0641\u0639 \u0627\u0644\u0634\u0627\u0634\u0629" : "\u0634\u063A\u0627\u0644 \u0627\u0644\u062D\u064A\u0646"); kindOff[i].Show = k || File.Exists(Path.Combine(Path.Combine(data, "KIND_" + Kinds[i].ToUpper()), "with.txt")); }
     newOff.Show = fresh || File.Exists(Path.Combine(Path.Combine(data, "NEW_TWEAK"), "with.txt")); dirty = true;
   }
+  string lastKind = "";
   void Tweak(string mode) {
     bool on = mode.EndsWith("on"), fresh = mode.Contains("-"); string run = DateTime.Now.Ticks.ToString();
     Cover(!on ? "\u0646\u0631\u062C\u0651\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644" : fresh ? (mode.StartsWith("new-") ? "\u0646\u0631\u0643\u0651\u0628 \u0627\u0644\u062A\u0648\u064A\u0643 \u0627\u0644\u062C\u062F\u064A\u062F" : "\u0646\u0631\u0643\u0651\u0628 \u062A\u0648\u064A\u0643 " + Kind(mode)) : "\u0646\u0633\u0631\u0651\u0639 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631",
       "\u0627\u0636\u063A\u0637 Yes \u0648\u0627\u0633\u062A\u0646\u0649 \u062F\u0642\u064A\u0642\u0629 \u0623\u0648 \u062F\u0642\u064A\u0642\u062A\u064A\u0646", true, Look.Amber, null, null, null, null);
+    lastKind = !fresh ? "" : mode.StartsWith("new-") ? "\u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F" : "\u062A\u0648\u064A\u0643 " + Kind(mode);
     Thread t = new Thread(delegate() {
       bool started = false;
       try {
@@ -2048,7 +2061,7 @@ public class MenuForm : Form {
     string no = "\u0631\u062C\u0648\u0639";
     if (!started) { Cover("\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A", "\u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u062B\u0627\u0646\u064A\u0629 \u0648\u0627\u0636\u063A\u0637 Yes", false, Look.Coral, null, null, null, no); return; }
     if (r == null) { Cover("\u0645\u0627 \u0636\u0628\u0637", "\u0635\u0648\u0651\u0631 \u0627\u0644\u0634\u0627\u0634\u0629 \u0639\u0634\u0627\u0646 \u0646\u0635\u0644\u0651\u062D\u0647\u0627", false, Look.Coral, null, null, null, no); return; }
-    int failed; int.TryParse(r["failed"], out failed);
+    int failed; int.TryParse(r["failed"], out failed); Diary.Add((on ? "\u0627\u0634\u062A\u063A\u0644 " : "\u0631\u062C\u0639 ") + (fresh ? lastKind : "\u062A\u0648\u064A\u0643 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631"));
     string title = on ? "\u062A\u0645! \u062C\u0647\u0627\u0632\u0643 \u0639\u0644\u0649 \u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629" : "\u062A\u0645! \u0631\u062C\u0639 \u0643\u0644 \u0634\u064A \u0645\u062B\u0644 \u0642\u0628\u0644";
     int stopped = 0; if (r.ContainsKey("stopped")) int.TryParse(r["stopped"], out stopped);
     if (on && fresh) title = "\u062A\u0645! \u0627\u0644\u062A\u0648\u064A\u0643 \u0634\u063A\u0627\u0644";
@@ -2079,13 +2092,624 @@ public class MenuForm : Form {
           else { text = "\u0645\u0645\u062A\u0627\u0632"; c = Look.Mint; }
           text += " " + avg;
         }
-        Later(delegate { if (net != text || ram != load) dirty = true; net = text; netColor = c; ram = load; Judge(m); });
+        Later(delegate { if (net != text || ram != load) dirty = true; net = text; netColor = c; ram = load; Judge(m); Heard((int)ms); });
         Thread.Sleep(1000);
       }
     });
     t.IsBackground = true; t.Start();
   }
 
+}
+
+// ------------------------------------------------------------------ the tools: ten doors, and the page behind each
+class Lib { public string Name, Url, From; public Game Known; public long Last; public bool Own; }
+class Boot { public string Name, Key; public bool On, Mine; }
+
+static class Shelf {   // the games on this PC: from Steam, from Epic, and the ones added by hand
+  public static readonly string Mine = Path.Combine(Badge.Dir, "my_games.txt"), Recent = Path.Combine(Badge.Dir, "recent.txt"), Set = Path.Combine(Badge.Dir, "profiles.txt");
+  static string Field(string t, string name) { System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "\"" + name + "\"\\s+\"([^\"]*)\""); return m.Success ? m.Groups[1].Value : null; }
+  public static string Plain(string n) { StringBuilder b = new StringBuilder(); foreach (char c in n.ToLowerInvariant()) if (char.IsLetterOrDigit(c)) b.Append(c); return b.ToString(); }
+  static string[] Lines(string file) { try { return File.ReadAllLines(file); } catch { return new string[0]; } }
+  static void Keep(string file, List<string> l) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(file, l.ToArray()); } catch { } }
+  public static List<Lib> All(Game[] games) {
+    List<Lib> l = new List<Lib>();
+    try {
+      string steam = null; using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Valve\\Steam")) if (k != null) steam = k.GetValue("SteamPath") as string;
+      if (steam != null) {
+        steam = steam.Replace('/', '\\'); List<string> dirs = new List<string>(); dirs.Add(steam); string list = Path.Combine(steam, "steamapps\\libraryfolders.vdf");
+        if (File.Exists(list)) foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(list), "\"path\"\\s+\"([^\"]+)\"")) { string d = m.Groups[1].Value.Replace("\\\\", "\\"); if (!dirs.Exists(delegate(string x) { return string.Equals(x, d, StringComparison.OrdinalIgnoreCase); })) dirs.Add(d); }
+        foreach (string d in dirs) { string apps = Path.Combine(d, "steamapps"); if (!Directory.Exists(apps)) continue; foreach (string f in Directory.GetFiles(apps, "appmanifest_*.acf")) try { string t = File.ReadAllText(f), n = Field(t, "name"), id = Field(t, "appid"); int no; if (n == null || !int.TryParse(id, out no) || no == 228980 || System.Text.RegularExpressions.Regex.IsMatch(n, "^Proton |Steam Linux|Redistributable|SteamVR|Wallpaper Engine| SDK$")) continue; Put(l, new Lib { Name = n, Url = "steam://rungameid/" + no, From = "Steam" }); } catch { } }
+      }
+    } catch { }
+    try {
+      string items = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic\\EpicGamesLauncher\\Data\\Manifests");
+      if (Directory.Exists(items)) foreach (string f in Directory.GetFiles(items, "*.item")) try {
+        string t = File.ReadAllText(f), n = Win.Part(t, "DisplayName"), app = Win.Part(t, "AppName"), space = Win.Part(t, "CatalogNamespace"), item = Win.Part(t, "CatalogItemId"); if (n == null || app == null || t.IndexOf("\"games\"", StringComparison.OrdinalIgnoreCase) < 0) continue;
+        Put(l, new Lib { Name = n, Url = "com.epicgames.launcher://apps/" + (space != null && item != null ? space + "%3A" + item + "%3A" : "") + app + "?action=launch&silent=true", From = "Epic" });
+      } catch { }
+    } catch { }
+    foreach (string s in Lines(Mine)) { int i = s.IndexOf('|'); if (i > 0) Put(l, new Lib { Name = s.Substring(0, i), Url = s.Substring(i + 1), From = "\u0623\u0636\u0641\u062A\u0647\u0627 \u0623\u0646\u062A", Own = true }); }
+    foreach (Game g in games) { Lib have = l.Find(delegate(Lib x) { return Plain(x.Name) == Plain(g.Name); }); if (have != null) have.Known = g; else if (g.Shortcut() != null) l.Add(new Lib { Name = g.Name, From = "\u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", Known = g }); }
+    foreach (string s in Lines(Recent)) { int i = s.IndexOf('|'); long at; if (i > 0 && long.TryParse(s.Substring(0, i), out at)) foreach (Lib x in l) if (x.Name == s.Substring(i + 1) || x.Known != null && x.Known.Name == s.Substring(i + 1)) x.Last = Math.Max(x.Last, at); }
+    l.Sort(delegate(Lib a, Lib b) { return a.Last != b.Last ? b.Last.CompareTo(a.Last) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); }); return l;
+  }
+  static void Put(List<Lib> l, Lib x) { if (!l.Exists(delegate(Lib y) { return Plain(y.Name) == Plain(x.Name); })) l.Add(x); }
+  public static void Played(string name) { List<string> l = new List<string>(Lines(Recent)); l.RemoveAll(delegate(string s) { return s.EndsWith("|" + name); }); l.Insert(0, DateTime.Now.Ticks + "|" + name); if (l.Count > 40) l.RemoveRange(40, l.Count - 40); Keep(Recent, l); }
+  public static void Add(string name, string path) { List<string> l = new List<string>(Lines(Mine)); l.RemoveAll(delegate(string s) { return s.StartsWith(name + "|"); }); l.Add(name + "|" + path); Keep(Mine, l); }
+  public static void Drop(string name) { List<string> l = new List<string>(Lines(Mine)); l.RemoveAll(delegate(string s) { return s.StartsWith(name + "|"); }); Keep(Mine, l); }
+  // What to do when a game opens: counter, dot (0 = leave as it is, 1 = on, 2 = off), browser (0 = close, 1 = leave), pictures a second (0 = leave, else the choice + 1)
+  public static int[] Profile(string name) { int[] v = new int[4]; foreach (string s in Lines(Set)) { string[] p = s.Split('|'); if (p.Length == 5 && p[0] == name) for (int i = 0; i < 4; i++) int.TryParse(p[i + 1], out v[i]); } return v; }
+  public static void Profile(string name, int[] v) { List<string> l = new List<string>(Lines(Set)); l.RemoveAll(delegate(string s) { return s.StartsWith(name + "|"); }); if (Array.Exists(v, delegate(int n) { return n != 0; })) l.Add(name + "|" + v[0] + "|" + v[1] + "|" + v[2] + "|" + v[3]); Keep(Set, l); }
+}
+
+static class Broom {   // only what programs left in the temporary folder, and only what nobody touched for two days
+  public static string Where() { string t = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp")); return Directory.Exists(t) ? t : null; }
+  static bool Link(FileSystemInfo f) { return (f.Attributes & FileAttributes.ReparsePoint) != 0; }
+  public static long Go(bool delete, out int files) { files = 0; string t = Where(); if (t == null) return 0; DirectoryInfo d = new DirectoryInfo(t); return Link(d) ? 0 : Walk(d, delete, DateTime.UtcNow.AddDays(-2), ref files); }
+  public static long Walk(DirectoryInfo d, bool delete, DateTime before, ref int files) {
+    long sum = 0; FileInfo[] f; DirectoryInfo[] s; try { f = d.GetFiles(); s = d.GetDirectories(); } catch { return 0; }
+    foreach (FileInfo x in f) try { if (Link(x) || x.LastWriteTimeUtc > before || x.CreationTimeUtc > before) continue; long n = x.Length; if (delete) { if ((x.Attributes & FileAttributes.ReadOnly) != 0) continue; x.Delete(); } sum += n; files++; } catch { }   // one that is in use stays
+    foreach (DirectoryInfo x in s) try { if (Link(x)) continue; bool old = x.CreationTimeUtc < before && x.LastWriteTimeUtc < before; sum += Walk(x, delete, before, ref files); if (delete && old && x.GetFileSystemInfos().Length == 0) x.Delete(); } catch { }
+    return sum;
+  }
+  public static string Size(long b) { return b >= 1L << 30 ? (b / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " \u0642\u064A\u0642\u0627" : Math.Max(b > 0 ? 1 : 0, b >> 20) + " \u0645\u064A\u0642\u0627"; }
+}
+
+static class Boots {   // what opens with Windows, switched the way Task Manager switches it
+  const string Run = "Software\\Microsoft\\Windows\\CurrentVersion\\Run", Ok = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\";
+  static bool IsOn(Microsoft.Win32.RegistryKey root, string part, string name) { try { using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(Ok + part)) { byte[] b = k == null ? null : k.GetValue(name) as byte[]; return b == null || b.Length == 0 || (b[0] & 1) == 0; } } catch { return true; } }
+  public static List<Boot> All() {
+    List<Boot> l = new List<Boot>();
+    try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Run)) if (k != null) foreach (string n in k.GetValueNames()) if (n.Length > 0) l.Add(new Boot { Name = n, Key = "Run", Mine = true, On = IsOn(Microsoft.Win32.Registry.CurrentUser, "Run", n) }); } catch { }
+    try { string d = Environment.GetFolderPath(Environment.SpecialFolder.Startup); if (d.Length > 0 && Directory.Exists(d)) foreach (string f in Directory.GetFiles(d)) { string n = Path.GetFileName(f); if (!n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) l.Add(new Boot { Name = n, Key = "StartupFolder", Mine = true, On = IsOn(Microsoft.Win32.Registry.CurrentUser, "StartupFolder", n) }); } } catch { }
+    try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Run)) if (k != null) foreach (string n in k.GetValueNames()) if (n.Length > 0) l.Add(new Boot { Name = n, Key = "Run", On = IsOn(Microsoft.Win32.Registry.LocalMachine, "Run", n) }); } catch { }
+    return l;
+  }
+  public static bool Flip(Boot b) {
+    try { byte[] v = new byte[12]; v[0] = (byte)(b.On ? 3 : 2); if (b.On) BitConverter.GetBytes(DateTime.UtcNow.ToFileTimeUtc()).CopyTo(v, 4); using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Ok + b.Key)) k.SetValue(b.Name, v, Microsoft.Win32.RegistryValueKind.Binary); return true; } catch { return false; }
+  }
+}
+
+static class Skin {   // colour, moving lights, see-through and size of the menu
+  static readonly string Note = Path.Combine(Badge.Dir, "look.txt");
+  public static readonly string[] Names = { "\u0627\u0644\u0639\u0627\u0635\u0641\u0629", "\u0623\u0632\u0631\u0642", "\u0628\u0646\u0641\u0633\u062C\u064A", "\u0623\u062D\u0645\u0631", "\u0623\u062E\u0636\u0631", "\u0630\u0647\u0628\u064A" };
+  public static readonly Color[] Colors = { Color.FromArgb(0xF3, 0xF6, 0xFF), Color.FromArgb(0x4D, 0xA6, 0xFF), Color.FromArgb(0xB0, 0x86, 0xFF), Color.FromArgb(0xFF, 0x6B, 0x6B), Color.FromArgb(0x5F, 0xE0, 0x9A), Color.FromArgb(0xFF, 0xC9, 0x4D) };
+  public static readonly double[] Clear = { 1, .92, .84, .74 }, Sizes = { .82, 1, 1.18 };
+  public static Color Accent { get { return Now[0] == 0 ? Color.FromArgb(0xB0, 0x86, 0xFF) : Colors[Now[0]]; } }
+  public static int[] Now = Read();   // theme, lights, see-through, size
+  static int[] Read() { int[] v = { 2, 0, 0, 1 }, top = { 5, 2, 3, 2 }; try { string[] p = File.ReadAllText(Note).Trim().Split(' '); for (int i = 0; i < 4 && i < p.Length; i++) { int n; if (int.TryParse(p[i], out n)) v[i] = Math.Max(0, Math.Min(top[i], n)); } } catch { } return v; }
+  public static void Save() { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Note, Now[0] + " " + Now[1] + " " + Now[2] + " " + Now[3]); } catch { } }
+  public static Color Hue(double h) { h = (h % 1 + 1) % 1 * 6; int i = (int)h; int f = (int)(255 * (h - i)), q = 255 - f; return i == 0 ? Color.FromArgb(255, f, 60) : i == 1 ? Color.FromArgb(q, 255, 60) : i == 2 ? Color.FromArgb(60, 255, f) : i == 3 ? Color.FromArgb(60, q, 255) : i == 4 ? Color.FromArgb(f, 60, 255) : Color.FromArgb(255, 60, q); }
+}
+
+public partial class MenuForm {
+  const int Side = 216, PTool = 4, PSub = 5, THud = 0, TCap = 1, TScreen = 2, TMouse = 3, TKeys = 4, TNet = 5, TLook = 6, TBoot = 7, TClean = 8, TQuick = 9, TProfile = 10, TDash = 11, TOne = 12, TProf = 13, TAuto = 14, TMods = 15, TLib = 16, TBack = 17, TFind = 18;
+  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B" },
+    ToolDoes = { "FPS \u0648\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A", "\u062B\u0628\u0651\u062A \u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u0639\u0628\u0629", "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 Hz", "\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u062A\u0633\u0627\u0631\u0639", "\u0623\u0632\u0631\u0627\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0628\u0646\u0642 \u0648\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "\u0623\u0644\u0648\u0627\u0646 \u0648 RGB \u0648\u062D\u062C\u0645", "\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "\u0635\u0648\u062A\u060C \u0646\u062A\u060C \u0637\u0627\u0642\u0629" };
+  static readonly int[] DoorIcon = { 0, 1, 6, 10, 4, 5, 3, 7, 8, 9 };
+  static readonly Color[] ToolColors = { Color.FromArgb(0x6F, 0xE0, 0xA8), Color.FromArgb(0xFF, 0xC9, 0x4D), Color.FromArgb(0x5B, 0xB8, 0xF5), Color.FromArgb(0xE0, 0x7B, 0xE8), Color.FromArgb(0xFF, 0x9A, 0x5C), Color.FromArgb(0x5F, 0xD9, 0xE8), Color.FromArgb(0xB4, 0xA6, 0xFF), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0x9F, 0xE0, 0x6F), Color.FromArgb(0xC2, 0xCE, 0xE8) };
+  readonly List<Btn> hub = new List<Btn>(), sub = new List<Btn>(); int tool, sheetNo, listen = -1, sizeWas; string hint = ""; List<Lib> lib = new List<Lib>(); List<Boot> boots = new List<Boot>(); Lib picked; readonly List<int> pings = new List<int>(); GameAim.Meter meter; Slab tint; string[][] facts = new string[0][]; long trash = -1; int trashFiles; bool sweeping; double down, up; long gotWas = -1, sentWas; DateTime netAt;
+
+  void BuildTools() {
+    for (int i = 0; i < 10; i++) { int n = i; Btn b = Make(hub, ToolNames[i], Look.Grey, Look.White, 26, TileX0(i % 5), 112 + i / 5 * 298, TileW, 288, delegate { OpenTool(n); }); b.Name = "Tool " + (i + 1); b.Art = DrawDoor; }
+  }
+  static int TileX0(int i) { return W - 24 - TileW - i * (TileW + 13); }
+  Btn Chip(string text, int px, int x, int y, int w, int h, bool on, Action act) { Btn b = Make(sub, text, on ? Look.White : Look.Grey, on ? Look.Ink : Look.White, px, x, y, w, h, act); return b; }
+  void OpenTool(int n) {
+    if (n != tool || page != PSub) { sheetNo = 0; hint = ""; } tool = n; page = PSub; listen = -1; if (n == TLib) lib = Shelf.All(games); if (n == TBoot) boots = Boots.All(); if (n == TDash && facts.Length == 0) facts = Facts(); if (n == TMods && lib.Count == 0) lib = Shelf.All(games); if (n != TFind) find = "";
+    if (n == TClean && trash < 0) Measure(); bool live = n == THud || n == TDash; if (live && meter == null) meter = new GameAim.Meter(true); if (!live && meter != null) { meter.Dispose(); meter = null; } Lay(); Speak();
+  }
+  void Quit() { if (meter != null) { meter.Dispose(); meter = null; } }
+  void Row5(int y, int h, string[] words, Func<int, bool> on, Action<int> act) { int n = words.Length, w = (612 - (n - 1) * 10) / n; for (int i = 0; i < n; i++) { int k = i; Chip(words[i], 21, 1056 - w - i * (w + 10), y, w, h, on(i), delegate { act(k); Lay(); dirty = true; }); } }
+  static readonly string[] Caps = { "Maximum Frame Rate", "Frame Rate Limit" };
+  static Row CapOf(Game g) { return g == null || g.Change == null ? null : Array.Find(g.Change, delegate(Row r) { return Array.IndexOf(Caps, r.Name) >= 0; }); }
+
+  void Lay() {   // the buttons of the open tool
+    over = held = focus = null; sub.Clear(); Make(sub, "\u0631\u062C\u0648\u0639", Look.Grey, Look.White, 22, 24, 104, 130, 52, delegate { if (tool == TProfile) OpenTool(TLib); else { Quit(); page = tool <= 9 ? PTool : PHome; Speak(); } }).Show = tool <= TProfile; LayMore();
+    if (tool == THud) {
+      int[] v = GameAim.Hud.Read(); bool on = v[0] == 1; Btn b = Make(sub, on ? "\u0634\u064A\u0644\u0647 \u0645\u0646 \u0627\u0644\u0634\u0627\u0634\u0629" : "\u062D\u0637\u0647 \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629", on ? Look.Coral : Look.Mint, Look.Ink, 30, 24, 596, 400, 96, delegate { SetHud(!on, true); Lay(); dirty = true; }); b.Name = "Hud";
+      Row5(214, 58, new string[] { "FPS", "CPU", "GPU", "RAM", "Ping" }, delegate(int i) { return (v[1] >> i & 1) == 1; }, delegate(int i) { int next = v[1] ^ 1 << i; if (next == 0) return; v[1] = next; GameAim.Hud.Write(v); if (i == 0 && (next & 1) == 1 && v[0] == 1) GameAim.Hud.StartCount(self); });
+      Row5(326, 58, new string[] { "\u0641\u0648\u0642 \u064A\u0645\u064A\u0646", "\u0641\u0648\u0642 \u064A\u0633\u0627\u0631", "\u062A\u062D\u062A \u064A\u0645\u064A\u0646", "\u062A\u062D\u062A \u064A\u0633\u0627\u0631" }, delegate(int i) { return v[2] == (i ^ 1); }, delegate(int i) { v[2] = i ^ 1; GameAim.Hud.Write(v); });
+      Row5(438, 58, new string[] { "\u0635\u063A\u064A\u0631", "\u0648\u0633\u0637", "\u0643\u0628\u064A\u0631" }, delegate(int i) { return v[3] == i; }, delegate(int i) { v[3] = i; GameAim.Hud.Write(v); });
+      for (int i = 0; i < GameAim.Dot.Colors.Length; i++) { int n = i; Btn c = Chip("", 20, 1056 - 72 - i * 108, 548, 72, 72, false, delegate { v[4] = n; GameAim.Hud.Write(v); Lay(); dirty = true; }); c.Name = "Hud colour " + (i + 1); c.Art = delegate(Graphics g, Btn q) { Rectangle r = q.R; if (GameAim.Hud.Read()[4] == n) { Look.Disc(g, r, Look.White); r.Inflate(-Look.S(5), -Look.S(5)); Look.Disc(g, r, Look.Ink); r.Inflate(-Look.S(4), -Look.S(4)); } else r.Inflate(-Look.S(9), -Look.S(9)); Look.Disc(g, r, GameAim.Dot.Colors[n]); }; }
+    }
+    if (tool == TCap) {
+      int y = 176; foreach (Game g in games) { Row r = CapOf(g); if (r == null) continue; Game q = g; bool there = Files.Read(g); int n = r.Pick.Length, w = (1000 - (n - 1) * 10) / n; for (int i = 0; i < n; i++) { int k = i; Btn b = Chip(r.Word(i) == "Unlimited" ? "\u0628\u062F\u0648\u0646 \u062D\u062F" : r.Word(i), 24, 1036 - w - i * (w + 10), y + 64, w, 64, there && r.Now == i, delegate { hint = Capped(q, Files.Write(q, new List<string>(r.Sets(k)))); Lay(); dirty = true; }); b.Name = g.Name + " " + r.Word(i); } y += 158; }
+    }
+    if (tool == TLib) {
+      Make(sub, "\u0623\u0636\u0641 \u0644\u0639\u0628\u0629", Look.Mint, Look.Ink, 22, 24, 104, 170, 52, delegate { AddGame(); }); Pager(lib.Count, 7);
+      for (int i = 0; i < 7 && sheetNo * 7 + i < lib.Count; i++) { Lib x = lib[sheetNo * 7 + i]; int y = 176 + i * 75; Btn b = Make(sub, "\u0627\u0644\u0639\u0628", Look.Mint, Look.Ink, 24, 38, y + 8, 130, 52, delegate { Launch(AsGame(x)); }); b.Name = "Open " + x.Name; b = Make(sub, "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", Look.Grey, Look.White, 21, 178, y + 8, 130, 52, delegate { picked = x; OpenTool(TProfile); }); b.Name = "Profile " + x.Name; if (x.Known != null) { b = Make(sub, "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", Look.Grey, Look.White, 20, 318, y + 8, 120, 52, delegate { ShowSheet(x.Known); }); b.Name = "Settings of " + x.Name; int shop = Array.IndexOf(Shops, x.Known.Name); if (shop > 0) { b = Make(sub, "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", Skin.Accent, Look.Ink, 20, 448, y + 8, 110, 52, delegate { onlyFor = shop; sheetNo = 0; OpenTool(TMods); }); b.Name = "Mods of " + x.Name; } } if (x.Own) { b = Make(sub, "\u0634\u064A\u0644\u0647\u0627", Look.Grey, Look.White, 19, 318, y + 8, 90, 52, delegate { Shelf.Drop(x.Name); OpenTool(TLib); }); b.Name = "Remove " + x.Name; } }
+    }
+    if (tool == TProfile) {
+      int[] v = Shelf.Profile(Mark()); Action<int, int> set = delegate(int at, int to) { v[at] = to; Shelf.Profile(Mark(), v); };
+      Row5(190, 62, new string[] { "\u0645\u062B\u0644 \u0645\u0627 \u0647\u0648", "\u064A\u0634\u062A\u063A\u0644", "\u064A\u0646\u0637\u0641\u064A" }, delegate(int i) { return v[0] == i; }, delegate(int i) { set(0, i); }); Row5(300, 62, new string[] { "\u0645\u062B\u0644 \u0645\u0627 \u0647\u064A", "\u062A\u0637\u0644\u0639", "\u062A\u062E\u062A\u0641\u064A" }, delegate(int i) { return v[1] == i; }, delegate(int i) { set(1, i); }); Row5(410, 62, new string[] { "\u064A\u062A\u0633\u0643\u0651\u0631", "\u064A\u0628\u0642\u0649 \u0645\u0641\u062A\u0648\u062D" }, delegate(int i) { return v[2] == i; }, delegate(int i) { set(2, i); });
+      Row r = CapOf(picked.Known); if (r != null) { string[] w = new string[r.Pick.Length + 1]; w[0] = "\u0645\u062B\u0644\u0647\u0627"; for (int i = 1; i < w.Length; i++) w[i] = r.Word(i - 1) == "Unlimited" ? "\u0628\u062F\u0648\u0646" : r.Word(i - 1); Row5(520, 62, w, delegate(int i) { return v[3] == i; }, delegate(int i) { set(3, i); }); }
+    }
+    if (tool == TLook) {
+      int[] v = Skin.Now; for (int i = 0; i < 6; i++) { int n = i; Btn b = Make(sub, Skin.Names[i], v[0] == i ? Skin.Colors[i] : Look.Grey, v[0] == i ? Look.Ink : Look.White, 23, 1036 - 158 - i * 168, 220, 158, 70, delegate { v[0] = n; Skin.Save(); Dress(); Lay(); dirty = true; }); b.Name = "Theme " + (i + 1); }
+      string[][] w = { new string[] { "\u0637\u0627\u0641\u064A", "\u0647\u0627\u062F\u064A", "\u0633\u0631\u064A\u0639" }, new string[] { "100%", "92%", "84%", "74%" }, new string[] { "\u0635\u063A\u064A\u0631", "\u0639\u0627\u062F\u064A", "\u0643\u0628\u064A\u0631" } };
+      for (int k = 0; k < 3; k++) { int at = k + 1, n = w[k].Length, wide = (1000 - (n - 1) * 10) / n; for (int i = 0; i < n; i++) { int to = i; Btn b = Chip(w[k][i], 23, 1036 - wide - i * (wide + 10), 344 + k * 118, wide, 62, v[at] == i, delegate { v[at] = to; Skin.Save(); Dress(); Lay(); dirty = true; }); b.Name = new string[] { "Lights ", "Clear ", "Size " }[k] + (i + 1); } }
+      if (v[3] != sizeWas) Make(sub, "\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0628\u0627\u0644\u062D\u062C\u0645 \u0627\u0644\u062C\u062F\u064A\u062F", Look.Amber, Look.Ink, 24, 24, 104, 0, 0, null).Show = false;
+      if (v[3] != sizeWas) Make(sub, "\u0637\u0628\u0651\u0642 \u0627\u0644\u062D\u062C\u0645", Look.Amber, Look.Ink, 23, 170, 104, 180, 52, delegate { Again(); }).Name = "Apply size";
+    }
+    if (tool == TKeys) { int[] v = GameAim.Hud.ReadKeys(); for (int i = 0; i < 3; i++) { int n = i; Btn b = Make(sub, listen == i ? "\u0627\u0636\u063A\u0637 \u0627\u0644\u0632\u0631 \u0627\u0644\u062D\u064A\u0646..." : v[i] == 0 ? "\u0627\u062E\u062A\u0631 \u0632\u0631" : KeyName(v[i]), listen == i ? Look.Amber : v[i] == 0 ? Look.Grey : Look.White, listen == i || v[i] != 0 ? Look.Ink : Look.White, 24, 178, 200 + i * 132, 300, 74, delegate { listen = n; Lay(); dirty = true; }); b.Name = "Key " + (i + 1); if (v[i] != 0) { b = Make(sub, "\u0634\u064A\u0644\u0647", Look.Grey, Look.White, 21, 48, 200 + i * 132, 120, 74, delegate { v[n] = 0; GameAim.Hud.WriteKeys(v); Lay(); dirty = true; }); b.Name = "No key " + (i + 1); } } }
+    if (tool == TBoot) {
+      Pager(boots.Count, 7); for (int i = 0; i < 7 && sheetNo * 7 + i < boots.Count; i++) { Boot x = boots[sheetNo * 7 + i]; if (!x.Mine) continue; Btn b = Make(sub, x.On ? "\u0637\u0641\u0651\u0647" : "\u0634\u063A\u0651\u0644\u0647", x.On ? Look.Coral : Look.Mint, Look.Ink, 23, 38, 176 + i * 75 + 8, 150, 52, delegate { hint = Boots.Flip(x) ? "\u062A\u0645\u0627\u0645\u060C \u064A\u0628\u0627\u0646 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0639\u064A\u062F \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u062C\u0647\u0627\u0632" : "\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u063A\u064A\u0651\u0631\u0647"; boots = Boots.All(); Lay(); dirty = true; }); b.Name = "Startup " + x.Name; }
+    }
+    if (tool == TNet) { Btn b = Make(sub, testing ? "\u0646\u0641\u062D\u0635..." : "\u0627\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", Skin.Accent, Look.Ink, 22, 170, 104, 180, 52, delegate { Diagnose(); }); b.Name = "Test net"; b.On = !testing; b = Make(sub, "\u0627\u0645\u0633\u062D DNS", Look.Grey, Look.White, 22, 360, 104, 150, 52, delegate { hint = Win.Run("ipconfig.exe", "/flushdns", 8000) == 0 ? "\u0627\u0646\u0645\u0633\u062D DNS" : "\u0645\u0627 \u0636\u0628\u0637"; dirty = true; }); b.Name = "Flush"; }
+    if (tool == TClean) { Btn b = Make(sub, sweeping ? "\u0644\u062D\u0638\u0629..." : trash > 0 ? "\u0646\u0638\u0651\u0641" : "\u0641\u062D\u0635", Look.Mint, Look.Ink, 34, 340, 520, 400, 96, delegate { if (trash <= 0) { Measure(); return; } Cover("\u0646\u0646\u0638\u0651\u0641 " + Broom.Size(trash) + "\u061F", "\u0645\u0644\u0641\u0627\u062A \u0645\u0624\u0642\u062A\u0629 \u062A\u0631\u0643\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0627\u0645\u062C\u060C \u0648\u0645\u0627 \u062A\u0631\u062C\u0639 \u0628\u0639\u062F \u0627\u0644\u062D\u0630\u0641", false, Look.Amber, null, "\u0646\u0638\u0651\u0641", delegate { Hide(true); Sweep(); }, "\u0644\u0627"); }); b.Name = "Clean"; b.On = !sweeping; }
+    if (tool == TQuick) {
+      string[] n = { "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0635\u0648\u062A", "\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0646\u062A", "\u0628\u0644\u0648\u062A\u0648\u062B", "\u0627\u0644\u0645\u0627\u0648\u0633", "\u0627\u0644\u0637\u0627\u0642\u0629", "\u062A\u062D\u062F\u064A\u062B \u0648\u064A\u0646\u062F\u0648\u0632" }, to = { "display", "sound", "gaming-gamemode", "typing", "network", "bluetooth", "mousetouchpad", "powersleep", "windowsupdate" };
+      for (int i = 0; i < 9; i++) { string u = "ms-settings:" + to[i]; Btn b = Make(sub, n[i], Look.Grey, Look.White, 28, W - 24 - 334 - i % 3 * 349, 190 + i / 3 * 164, 334, 148, delegate { if (!Open(u)) { hint = "\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A"; dirty = true; } }); b.Name = "Page " + to[i]; }
+    }
+  }
+  void Pager(int all, int each) { int pages = Math.Max(1, (all + each - 1) / each); sheetNo = Math.Max(0, Math.Min(pages - 1, sheetNo)); if (pages < 2) return; for (int k = 0; k < 2; k++) { int way = k == 0 ? 1 : -1; Btn b = Make(sub, k == 0 ? "\u0627\u0644\u062A\u0627\u0644\u064A" : "\u0627\u0644\u0633\u0627\u0628\u0642", Look.Grey, Look.White, 21, 400 + k * 120, 104, 110, 52, delegate { sheetNo += way; Lay(); dirty = true; }); b.On = k == 0 ? sheetNo < pages - 1 : sheetNo > 0; } }
+  string Mark() { return picked.Known != null ? picked.Known.Name : picked.Name; }
+  static string Capped(Game g, string what) { return what == "" ? "\u062A\u063A\u064A\u0651\u0631\u060C \u0648\u064A\u0634\u062A\u063A\u0644 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D " + g.Name : what == "open" ? "\u0633\u0643\u0651\u0631 " + g.Name + " \u0623\u0648\u0644\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u063A\u064A\u0651\u0631\u0647\u0627" : what == "none" ? "\u0627\u0641\u062A\u062D " + g.Name + " \u0645\u0631\u0629 \u0623\u0648\u0644" : "\u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u063A\u064A\u0651\u0631 \u0625\u0639\u062F\u0627\u062F\u0627\u062A " + g.Name; }
+
+  // ---- the counter
+  void SetHud(bool on, bool say) {
+    int[] v = GameAim.Hud.Read(); v[0] = on ? 1 : 0; GameAim.Hud.Write(v); if (!on) { hint = ""; return; } bool count = (v[1] & 1) == 0 || GameAim.Hud.StartCount(self); Helper(); if (say) hint = count ? "\u064A\u0637\u0644\u0639 \u0628\u0639\u062F \u0644\u062D\u0638\u0629\u060C \u0648\u064A\u0628\u0642\u0649 \u0641\u0648\u0642 \u0627\u0644\u0644\u0639\u0628\u0629" : "\u0637\u0644\u0639 \u0628\u062F\u0648\u0646 FPS\u060C \u0644\u0623\u0646 FPS \u064A\u0628\u064A \u062A\u0636\u063A\u0637 Yes";
+  }
+  void Helper() { if (GameAim.Hud.Wanted() && !GameAim.Hud.Running()) GameAim.Hud.Start(self, "hud"); }
+
+  // ---- games
+  Game AsGame(Lib x) {
+    if (x.Known != null) return x.Known;
+    return new Game { Name = x.Name, Url = x.Url, Exe = "?", Color = ToolColors[TLib], NeedsEpic = x.From != "Steam", Shortcuts = new string[0], Keeps = new string[] { "EADesktop", "upc", "Battle.net", "GalaxyClient", "RiotClientServices" } };
+  }
+  Icon IconFor(Game g) { int i = Array.IndexOf(games, g); return i >= 0 ? icons[i] : g.Url != null && File.Exists(g.Url) ? Win.IconOf(g.Url, Look.S(124)) : null; }
+  int[] Ready(Game g) {   // his own choices for this game, just before it opens
+    int[] v = Shelf.Profile(g.Name); Shelf.Played(g.Name);
+    if (v[0] != 0) SetHud(v[0] == 1, false); else if (GameAim.Hud.Read()[0] == 1) Helper();
+    if (v[1] != 0) { dot[3] = v[1] == 1 ? 1 : 0; GameAim.Dot.Write(dot); if (dot[3] == 1 && !GameAim.Dot.Running()) Win.StartDot(self); }
+    Row r = CapOf(g); if (r != null && v[3] > 0 && v[3] <= r.Pick.Length) Files.Write(g, new List<string>(r.Sets(v[3] - 1))); return v;
+  }
+  void AddGame() {
+    string f = null; using (OpenFileDialog d = new OpenFileDialog()) { d.Title = "\u0627\u062E\u062A\u0631 \u0627\u0644\u0644\u0639\u0628\u0629"; d.Filter = "Games|*.exe;*.lnk;*.url"; d.DereferenceLinks = false; d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); if (d.ShowDialog(this) == DialogResult.OK) f = d.FileName; }
+    if (f != null) { Shelf.Add(Path.GetFileNameWithoutExtension(f).Replace("|", " "), f); OpenTool(TLib); hint = "\u0627\u0646\u0636\u0627\u0641\u062A"; }
+  }
+  static string Ago(long ticks) { TimeSpan t = DateTime.Now - new DateTime(ticks); return t.TotalMinutes < 60 ? "\u0644\u0639\u0628\u062A\u0647\u0627 \u0642\u0628\u0644 \u0634\u0648\u064A" : t.TotalHours < 24 && DateTime.Now.Date == new DateTime(ticks).Date ? "\u0644\u0639\u0628\u062A\u0647\u0627 \u0627\u0644\u064A\u0648\u0645" : t.TotalDays < 2 ? "\u0644\u0639\u0628\u062A\u0647\u0627 \u0623\u0645\u0633" : "\u0644\u0639\u0628\u062A\u0647\u0627 \u0642\u0628\u0644 " + (int)t.TotalDays + ((int)t.TotalDays < 11 ? " \u0623\u064A\u0627\u0645" : " \u064A\u0648\u0645"); }
+
+  // ---- the look
+  void Dress() {
+    Look.Edge = Skin.Now[0] == 0 ? Color.FromArgb(46, 190, 210, 255) : Color.FromArgb(90, Skin.Colors[Skin.Now[0]]); double o = Skin.Clear[Skin.Now[2]]; if (Math.Abs(Opacity - o) > 0.001) Opacity = o;
+    if (Skin.Now[0] == 0) { if (tint != null) { tint.Dispose(); tint = null; } return; }
+    if (tint == null) tint = new Slab(ClientSize.Width, ClientSize.Height); Color c = Skin.Colors[Skin.Now[0]]; tint.G.CompositingMode = CompositingMode.SourceCopy; using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, -1, tint.W, tint.H + 2), Color.FromArgb(24, c), Color.FromArgb(8, c), LinearGradientMode.Vertical)) tint.G.FillRectangle(b, 0, 0, tint.W, tint.H); tint.G.Flush(); Slab.GdiFlush(); dirty = true;
+  }
+  void Shine() {   // lights that run around the window
+    if (Skin.Now[1] == 0) return; double at = clock.Elapsed.TotalSeconds * (Skin.Now[1] == 1 ? .07 : .3); int w = frame.W, h = frame.H, n = 96; float all = 2f * (w + h), t = Math.Max(3f, 6f * Look.K);
+    for (int i = 0; i < n; i++) using (SolidBrush b = new SolidBrush(Skin.Hue(at + i / (double)n))) {
+      float a = all * i / n, z = all * (i + 1) / n + 1, e; float[] s = { 0, w, w + h, 2 * w + h, all };
+      for (int k = 0; k < 4; k++) { float from = Math.Max(a, s[k]) - s[k], to = Math.Min(z, s[k + 1]) - s[k]; if (to <= from) continue; e = to - from; if (k == 0) frame.G.FillRectangle(b, from, 0, e, t); else if (k == 1) frame.G.FillRectangle(b, w - t, from, t, e); else if (k == 2) frame.G.FillRectangle(b, w - to, h - t, e, t); else frame.G.FillRectangle(b, 0, h - to, t, e); }
+    }
+    frame.G.Flush();
+  }
+  void Again() { try { ProcessStartInfo i = new ProcessStartInfo(self); i.UseShellExecute = true; Process.Start(i); } catch { } Close(); }
+
+  // ---- keys
+  static string KeyName(int k) { Keys b = (Keys)(k & 0xFFFF); string n = b >= Keys.D0 && b <= Keys.D9 ? b.ToString().Substring(1) : b == Keys.PageUp ? "PageUp" : b == Keys.PageDown ? "PageDown" : b.ToString(); return ((k & (int)Keys.Control) != 0 ? "Ctrl + " : "") + ((k & (int)Keys.Alt) != 0 ? "Alt + " : "") + ((k & (int)Keys.Shift) != 0 ? "Shift + " : "") + n; }
+  protected override bool ProcessCmdKey(ref Message m, Keys k) {
+    if (listen < 0 || page != PSub || tool != TKeys || cover) return base.ProcessCmdKey(ref m, k);
+    Keys b = k & Keys.KeyCode; if (b == Keys.ControlKey || b == Keys.ShiftKey || b == Keys.Menu || b == Keys.LWin || b == Keys.RWin) return true;
+    if (b == Keys.Escape) { listen = -1; Lay(); dirty = true; return true; } int[] v = GameAim.Hud.ReadKeys();
+    bool lone = b >= Keys.F1 && b <= Keys.F11 || b == Keys.Insert || b == Keys.Home || b == Keys.End || b == Keys.PageUp || b == Keys.PageDown || b == Keys.Pause, pair = (k & (Keys.Control | Keys.Alt)) != 0 && (b >= Keys.A && b <= Keys.Z || b >= Keys.D0 && b <= Keys.D9 || b >= Keys.F1 && b <= Keys.F11) && k != (Keys.Alt | Keys.F4) && k != (Keys.Control | Keys.C) && k != (Keys.Control | Keys.V);
+    if (!lone && !pair) hint = "\u0627\u062E\u062A\u0631 F1 \u0625\u0644\u0649 F11\u060C \u0623\u0648 Ctrl \u0645\u0639 \u062D\u0631\u0641"; else if (Array.Exists(v, delegate(int x) { return x == (int)k; }) && v[listen] != (int)k) hint = "\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u0645\u0623\u062E\u0648\u0630\u060C \u0627\u062E\u062A\u0631 \u063A\u064A\u0631\u0647"; else { v[listen] = (int)k; GameAim.Hud.WriteKeys(v); listen = -1; hint = "\u062A\u0645\u0627\u0645\u060C \u0635\u0627\u0631 \u0634\u063A\u0627\u0644"; Helper(); }
+    Lay(); dirty = true; return true;
+  }
+
+  // ---- the internet, once a second
+  void Heard(int ms) {
+    pings.Add(ms); if (pings.Count > 90) pings.RemoveAt(0); if (page != PSub) return; if (tool != TNet) { if (tool == THud || tool == TDash) dirty = true; return; }
+    try {
+      long got = 0, sent = 0; foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) if (n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel && n.GetIPProperties().GatewayAddresses.Count > 0) { IPv4InterfaceStatistics s = n.GetIPv4Statistics(); got += s.BytesReceived; sent += s.BytesSent; }
+      DateTime now = DateTime.UtcNow; double dt = (now - netAt).TotalSeconds; if (gotWas >= 0 && dt > .3 && dt < 10 && got >= gotWas && sent >= sentWas) { down = (got - gotWas) * 8 / dt / 1e6; up = (sent - sentWas) * 8 / dt / 1e6; } gotWas = got; sentWas = sent; netAt = now;
+    } catch { } dirty = true;
+  }
+
+  // ---- the PC
+  static string Reg(string path, string name) { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path)) { object o = k == null ? null : k.GetValue(name); return o == null ? null : o.ToString().Trim(); } } catch { return null; } }
+  string[][] Facts() {
+    List<string[]> l = new List<string[]>(); string cpu = Reg("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString"), card = null; if (cpu != null) cpu = System.Text.RegularExpressions.Regex.Replace(cpu.Replace("(R)", "").Replace("(TM)", "").Replace(" CPU", ""), "\\s+", " ");
+    for (int i = 0; i < 16; i++) { string p = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\" + i.ToString("0000"), n = Reg(p, "DriverDesc"); if (n == null || n.StartsWith("Microsoft")) continue; long mem; string q = Reg(p, "HardwareInformation.qwMemorySize"); if (long.TryParse(q, out mem) && mem > 1L << 29) n += "  " + Math.Round(mem / 1073741824.0) + " GB"; if (card == null || !Win.RealCard(new string[] { card })) card = n; }
+    l.Add(new string[] { "\u0627\u0644\u0645\u0639\u0627\u0644\u062C", (cpu ?? "?") }); l.Add(new string[] { "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", card ?? "?" }); l.Add(new string[] { "\u0627\u0644\u0631\u0627\u0645", Math.Round(Win.Memory().Total / 1073741824.0) + " GB" }); Rectangle s = Screen.PrimaryScreen.Bounds; l.Add(new string[] { "\u0627\u0644\u0634\u0627\u0634\u0629", s.Width + " x " + s.Height + "   " + rate + " Hz" });
+    try { DriveInfo d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)); l.Add(new string[] { "\u0627\u0644\u0642\u0631\u0635", d.AvailableFreeSpace / 1073741824 + " GB free / " + d.TotalSize / 1073741824 + " GB" }); } catch { }
+    string cv = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", w = Reg(cv, "ProductName") ?? "Windows"; int build; if (int.TryParse(Reg(cv, "CurrentBuildNumber"), out build) && build >= 22000) w = w.Replace("Windows 10", "Windows 11"); l.Add(new string[] { "\u0627\u0644\u0646\u0638\u0627\u0645", w + "  " + Reg(cv, "DisplayVersion") }); return l.ToArray();
+  }
+  void Measure() { sweeping = true; Thread t = new Thread(delegate() { int n = 0; long s = 0; try { s = Broom.Go(false, out n); } catch { } Later(delegate { trash = s; trashFiles = n; sweeping = false; if (page == PSub && tool == TClean) Lay(); dirty = true; }); }); t.IsBackground = true; t.Start(); if (page == PSub && tool == TClean) Lay(); dirty = true; }
+  void Sweep() { sweeping = true; Lay(); Thread t = new Thread(delegate() { int n = 0; long s = 0; try { s = Broom.Go(true, out n); } catch { } Later(delegate { hint = "\u062A\u0646\u0638\u0651\u0641 " + Broom.Size(s); trash = 0; trashFiles = 0; sweeping = false; if (page == PSub && tool == TClean) Lay(); dirty = true; }); }); t.IsBackground = true; t.Start(); dirty = true; }
+
+  // ---------------------------------------------------------------- drawing the tools
+  void DrawDoor(Graphics g, Btn b) {
+    int i = int.Parse(b.Name.Substring(5)) - 1; Rectangle r = b.R; Look.Fill(g, r, 18, Color.FromArgb(185, 12, 18, 36)); Look.Line(g, r, 18, Color.FromArgb(150, ToolColors[i]), Math.Max(1f, 2f * Look.K));
+    Rectangle d = new Rectangle(r.X + (r.Width - Look.S(116)) / 2, r.Y + Look.S(32), Look.S(116), Look.S(116)); Look.Disc(g, d, Color.FromArgb(46, ToolColors[i])); ToolIcon(g, DoorIcon[i], d.X + d.Width / 2f, d.Y + d.Height / 2f, ToolColors[i]);
+    Look.Text(g, ToolNames[i], 27, new Rectangle(r.X + Look.S(8), r.Y + Look.S(170), r.Width - Look.S(16), Look.S(48)), Look.White, Look.Mid, true); Look.Text(g, ToolDoes[i], 18, new Rectangle(r.X + Look.S(8), r.Y + Look.S(222), r.Width - Look.S(16), Look.S(34)), Look.Muted, Look.Mid, true);
+  }
+  static void ToolIcon(Graphics g, int i, float x, float y, Color c) {
+    float u = Look.K; Func<double, double, PointF> P = delegate(double a, double b) { return new PointF(x + (float)a * u, y + (float)b * u); };
+    using (Pen p = new Pen(c, 5f * u)) using (SolidBrush s = new SolidBrush(c)) {
+      p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+      if (i == 0) { g.DrawArc(p, x - 32 * u, y - 24 * u, 64 * u, 64 * u, 180, 180); g.DrawLine(p, P(0, 10), P(15, -9)); g.FillEllipse(s, x - 6 * u, y + 4 * u, 12 * u, 12 * u); }
+      if (i == 1) { for (int k = 0; k < 4; k++) g.FillRectangle(s, x + (-30 + k * 16) * u, y + (18 - k * 10) * u, 11 * u, (6 + k * 10) * u); g.DrawLine(p, P(-34, -22), P(34, -22)); }
+      if (i == 2) for (int k = 0; k < 4; k++) using (GraphicsPath q = Look.Round(new RectangleF(x + (k % 2 == 0 ? -29 : 4) * u, y + (k < 2 ? -29 : 4) * u, 25 * u, 25 * u), 6 * u)) if (k == 1) g.FillPath(s, q); else g.DrawPath(p, q);
+      if (i == 3) { Color[] m = { Look.Coral, Look.Amber, Look.Mint, Color.FromArgb(0x5B, 0xB8, 0xF5) }; g.DrawEllipse(p, x - 31 * u, y - 31 * u, 62 * u, 62 * u); for (int k = 0; k < 4; k++) using (SolidBrush z = new SolidBrush(m[k])) { double a = -2.6 + k * .8; g.FillEllipse(z, x + (float)(Math.Cos(a) * 17 - 6) * u, y + (float)(Math.Sin(a) * 17 - 6) * u, 12 * u, 12 * u); } }
+      if (i == 4) { using (GraphicsPath q = Look.Round(new RectangleF(x - 36 * u, y - 22 * u, 72 * u, 44 * u), 8 * u)) g.DrawPath(p, q); for (int k = 0; k < 10; k++) g.FillRectangle(s, x + (-25 + k % 5 * 11) * u, y + (k < 5 ? -12 : -2) * u, 6 * u, 6 * u); g.DrawLine(p, P(-14, 12), P(14, 12)); }
+      if (i == 5) { for (int k = 0; k < 3; k++) g.DrawArc(p, x - (12 + k * 12) * u, y + (6 - k * 12) * u, (24 + k * 24) * u, (24 + k * 24) * u, 225, 90); g.FillEllipse(s, x - 5 * u, y + 17 * u, 10 * u, 10 * u); }
+      if (i == 6) { using (GraphicsPath q = Look.Round(new RectangleF(x - 33 * u, y - 28 * u, 66 * u, 42 * u), 6 * u)) g.DrawPath(p, q); g.DrawLine(p, P(0, 16), P(0, 28)); g.DrawLine(p, P(-16, 28), P(16, 28)); }
+      if (i == 7) { g.DrawArc(p, x - 26 * u, y - 24 * u, 52 * u, 52 * u, 300, 300); g.DrawLine(p, P(0, -32), P(0, -4)); }
+      if (i == 8) { g.DrawLine(p, P(24, -30), P(2, -2)); g.FillPolygon(s, new PointF[] { P(-6, -8), P(10, 6), P(-6, 30), P(-32, 12) }); }
+      if (i == 10) { using (GraphicsPath q = Look.Round(new RectangleF(x - 21 * u, y - 32 * u, 42 * u, 64 * u), 21 * u)) g.DrawPath(p, q); g.DrawLine(p, P(0, -18), P(0, -6)); }
+      if (i == 11) { g.DrawArc(p, x - 25 * u, y - 25 * u, 50 * u, 50 * u, 200, 290); g.FillPolygon(s, new PointF[] { P(-36, -12), P(-12, -8), P(-29, 9) }); g.DrawLine(p, P(0, -11), P(0, 2)); g.DrawLine(p, P(0, 2), P(9, 7)); }
+      if (i == 12) { g.DrawEllipse(p, x - 28 * u, y - 28 * u, 40 * u, 40 * u); p.Width = 8 * u; g.DrawLine(p, P(12, 12), P(28, 28)); }
+      if (i == 13) { g.FillRectangle(s, x - 26 * u, y - 14 * u, 40 * u, 40 * u); g.FillEllipse(s, x - 15 * u, y - 29 * u, 18 * u, 18 * u); g.FillEllipse(s, x + 11 * u, y - 3 * u, 18 * u, 18 * u); }
+      if (i == 14) { g.FillEllipse(s, x - 13 * u, y - 30 * u, 26 * u, 26 * u); g.FillPie(s, x - 27 * u, y + 2 * u, 54 * u, 52 * u, 180, 180); }
+      if (i == 15) g.FillPolygon(s, new PointF[] { P(6, -32), P(-20, 5), P(-2, 5), P(-8, 32), P(20, -7), P(2, -7) });
+      if (i == 16) { using (GraphicsPath q = Look.Round(new RectangleF(x - 34 * u, y - 20 * u, 68 * u, 42 * u), 20 * u)) g.DrawPath(p, q); g.DrawLine(p, P(-22, 1), P(-8, 1)); g.DrawLine(p, P(-15, -6), P(-15, 8)); g.FillEllipse(s, x + 9 * u, y - 5 * u, 12 * u, 12 * u); }
+      if (i == 17) { g.DrawEllipse(p, x - 22 * u, y - 22 * u, 44 * u, 44 * u); g.DrawLine(p, P(-34, 0), P(-14, 0)); g.DrawLine(p, P(14, 0), P(34, 0)); g.DrawLine(p, P(0, -34), P(0, -14)); g.DrawLine(p, P(0, 14), P(0, 34)); }
+      if (i == 18) for (int k = 0; k < 2; k++) { using (GraphicsPath q = Look.Round(new RectangleF(x - 32 * u, y + (-28 + k * 32) * u, 64 * u, 24 * u), 12 * u)) if (k == 0) g.FillPath(s, q); else g.DrawPath(p, q); using (SolidBrush z = new SolidBrush(k == 0 ? Color.FromArgb(255, 20, 22, 32) : c)) g.FillEllipse(z, x + (k == 0 ? 12 : -28) * u, y + (-24 + k * 32) * u, 16 * u, 16 * u); }
+      if (i == 9) { for (int k = 0; k < 3; k++) { int a = k == 1 ? 12 : -12; g.DrawLine(p, P(-30, -20 + k * 20), P(30, -20 + k * 20)); g.FillEllipse(s, x + (a - 9) * u, y + (-29 + k * 20) * u, 18 * u, 18 * u); } }
+    }
+  }
+  void Band(Graphics g, string s, int y) { Look.Text(g, s, 24, Look.R(444, y, 612, 36), Look.White, Look.End, true); }
+  void DrawHub(Graphics g) { Foot(g); }
+  void DrawSub(Graphics g) {
+    string name = tool == TProfile ? "\u0628\u0631\u0648\u0641\u0627\u064A\u0644" : ToolNames[tool], say = hint; Look.Text(g, name, 38, Look.R(660, 100, 396, 60), Look.White, Look.End, true);
+    if (tool == THud) {
+      Rectangle v = Look.R(24, 176, 400, 404); Color a = Color.FromArgb(255, 122, 146, 172), z = Color.FromArgb(255, 206, 190, 160); using (GraphicsPath p = Look.Round(new RectangleF(v.X, v.Y, v.Width - 1, v.Height - 1), Look.S(20))) { Region was = g.Clip; g.SetClip(p); using (LinearGradientBrush b = new LinearGradientBrush(v, a, z, LinearGradientMode.Vertical)) g.FillRectangle(b, v); using (SolidBrush b = new SolidBrush(Color.FromArgb(255, 88, 78, 66))) g.FillRectangle(b, v.X, v.Y + v.Height * 62 / 100, v.Width, v.Height); g.Clip = was; } Look.Line(g, v, 20, Look.Edge, Math.Max(1f, 2f * Look.K));
+      int[] h = GameAim.Hud.Read(), n = { -1, meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram, meter == null ? -1 : meter.Ping }; using (Bitmap b = GameAim.Hud.Draw(h, Look.K, n)) if (b != null) g.DrawImage(b, h[2] % 2 == 0 ? v.X + Look.S(16) : v.Right - Look.S(16) - b.Width, h[2] < 2 ? v.Y + Look.S(16) : v.Bottom - Look.S(16) - b.Height, b.Width, b.Height);
+      Band(g, "\u0648\u0634 \u064A\u0628\u064A\u0646", 172); Band(g, "\u0627\u0644\u0645\u0643\u0627\u0646", 284); Band(g, "\u0627\u0644\u062D\u062C\u0645", 396); Band(g, "\u0627\u0644\u0644\u0648\u0646", 508); Look.Glass(g, Look.R(444, 636, 612, 56), 14); Look.Text(g, "\u0645\u0627 \u0637\u0644\u0639 \u0641\u064A \u0627\u0644\u0644\u0639\u0628\u0629\u061F \u062E\u0644\u0647\u0627 Borderless \u0628\u062F\u0644 Fullscreen", 20, Look.R(460, 636, 580, 56), Look.White, Look.Mid, true); if (say == "") say = "FPS \u064A\u0637\u0644\u0628 \u0645\u0646\u0643 Yes\u060C \u0644\u0623\u0646\u0647 \u064A\u0642\u0631\u0627 \u0645\u0646 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632. \u0645\u0627 \u064A\u062F\u062E\u0644 \u0641\u064A \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0644\u0639\u0628\u0629";
+    }
+    if (tool == TCap) {
+      int y = 176; string other = ""; foreach (Game q in games) { if (CapOf(q) == null) { other += (other == "" ? "" : "\u060C ") + q.Name; continue; } Look.Glass(g, Look.R(24, y, 1032, 146), 18); Look.Text(g, q.Name, 28, Look.R(48, y + 8, 500, 48), Look.White, Look.Start, false); Look.Text(g, Files.Read(q) ? "" : "\u0627\u0641\u062A\u062D\u0647\u0627 \u0645\u0631\u0629 \u0623\u0648\u0644", 20, Look.R(600, y + 8, 436, 48), Look.Amber, Look.End, true); y += 158; }
+      Look.Glass(g, Look.R(24, y, 1032, 150), 18); Look.Text(g, "\u0627\u0644\u0628\u0627\u0642\u064A \u062A\u063A\u064A\u0651\u0631\u0647 \u0645\u0646 \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629", 24, Look.R(48, y + 14, 988, 44), Look.White, Look.End, true); Look.Text(g, other.Replace("\u060C ", "   -   "), 22, Look.R(48, y + 62, 988, 36), Look.Muted, Look.End, false); Look.Text(g, "\u0645\u0646 \u0635\u0641\u062D\u0629 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0634\u0627\u0634\u0629 \u0623\u0648 \u0627\u0644\u062C\u0631\u0627\u0641\u064A\u0643\u0633", 20, Look.R(48, y + 100, 988, 36), Look.Muted, Look.End, true); if (say == "") say = "\u062D\u0637 \u0627\u0644\u0631\u0642\u0645 \u0646\u0641\u0633 \u0633\u0631\u0639\u0629 \u0634\u0627\u0634\u062A\u0643: " + rate;
+    }
+    if (tool == TLib) {
+      for (int i = 0; i < 7 && sheetNo * 7 + i < lib.Count; i++) { Lib x = lib[sheetNo * 7 + i]; Rectangle r = Look.R(24, 176 + i * 75, 1032, 68); Look.Glass(g, r, 16); Rectangle d = new Rectangle(r.Right - Look.S(62), r.Y + Look.S(9), Look.S(50), Look.S(50)); if (x.Known != null) DrawPicture(g, x.Known, d); else { Look.Disc(g, d, ToolColors[Math.Abs(x.Name.Length * 7 + x.Name[0]) % 9]); Look.Text(g, x.Name.Substring(0, 1).ToUpper(), 26, d, Look.Ink, Look.Mid, false); } Look.Text(g, x.Name, 24, new Rectangle(r.X + Look.S(700), r.Y, Look.S(258), r.Height), Look.White, Look.End, false); Look.Text(g, x.Last > 0 ? Ago(x.Last) : x.From, 17, new Rectangle(r.X + Look.S(546), r.Y, Look.S(148), r.Height), x.Last > 0 ? Look.Mint : Look.Muted, Look.Mid, true); }
+      if (lib.Count == 0) Look.Text(g, "\u0645\u0627 \u0644\u0642\u064A\u062A \u0623\u0644\u0639\u0627\u0628. \u0627\u0636\u063A\u0637 \u00AB\u0623\u0636\u0641 \u0644\u0639\u0628\u0629\u00BB", 28, Look.R(24, 360, 1032, 60), Look.White, Look.Mid, true); if (say == "") say = "\u0622\u062E\u0631 \u0644\u0639\u0628\u0629 \u0644\u0639\u0628\u062A\u0647\u0627 \u062A\u0637\u0644\u0639 \u0641\u0648\u0642";
+    }
+    if (tool == TProfile) {
+      Look.Glass(g, Look.R(24, 176, 1032, 430), 18); string[] w = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0645\u062A\u0635\u0641\u062D", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A" }; for (int i = 0; i < (CapOf(picked.Known) != null ? 4 : 3); i++) Look.Text(g, w[i], 28, Look.R(48, 190 + i * 110, 380, 62), Look.White, Look.Mid, true); Look.Text(g, picked.Name, 26, Look.R(170, 104, 480, 52), Look.Amber, Look.Mid, false); if (say == "") say = "\u0647\u0630\u0627 \u064A\u0635\u064A\u0631 \u0644\u062D\u0627\u0644\u0647 \u0643\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D \u0627\u0644\u0644\u0639\u0628\u0629 \u0645\u0646 \u0627\u0644\u0645\u0646\u064A\u0648";
+    }
+    if (tool == TLook) { string[] w = { "\u0627\u0644\u0644\u0648\u0646", "\u0623\u0636\u0648\u0627\u0621 RGB", "\u0627\u0644\u0634\u0641\u0627\u0641\u064A\u0629", "\u0627\u0644\u062D\u062C\u0645" }; for (int i = 0; i < 4; i++) { Look.Glass(g, Look.R(24, i == 0 ? 172 : 298 + (i - 1) * 118, 1032, i == 0 ? 122 : 114), 18); Look.Text(g, w[i], 23, Look.R(600, i == 0 ? 178 : 302 + (i - 1) * 118, 436, 38), Look.White, Look.End, true); } if (say == "") say = Skin.Now[3] != sizeWas ? "\u0627\u0636\u063A\u0637 \u00AB\u0637\u0628\u0651\u0642 \u0627\u0644\u062D\u062C\u0645\u00BB \u0648\u064A\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0646 \u062C\u062F\u064A\u062F" : "RGB \u064A\u062F\u0648\u0631 \u0639\u0644\u0649 \u0623\u0637\u0631\u0627\u0641 \u0627\u0644\u0645\u0646\u064A\u0648"; }
+    if (tool == TKeys) { string[] w = { "\u064A\u0637\u0644\u0651\u0639 \u0627\u0644\u0639\u062F\u0627\u062F \u0648\u064A\u062E\u0641\u064A\u0647", "\u064A\u0637\u0644\u0651\u0639 \u0646\u0642\u0637\u0629 \u0627\u0644\u0625\u064A\u0645 \u0648\u064A\u062E\u0641\u064A\u0647\u0627", "\u064A\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648" }; for (int i = 0; i < 3; i++) { Look.Glass(g, Look.R(24, 176 + i * 132, 1032, 120), 18); Look.Text(g, w[i], 28, Look.R(500, 176 + i * 132, 532, 120), Look.White, Look.End, true); } if (say == "") say = "\u062A\u0634\u062A\u063A\u0644 \u0648\u0623\u0646\u062A \u062F\u0627\u062E\u0644 \u0627\u0644\u0644\u0639\u0628\u0629. \u0625\u0630\u0627 \u0637\u0641\u064A\u062A \u0627\u0644\u062C\u0647\u0627\u0632\u060C \u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0631\u0629"; }
+    if (tool == TNet) DrawNet(g, ref say);
+    if (tool == TBoot) {
+      for (int i = 0; i < 7 && sheetNo * 7 + i < boots.Count; i++) { Boot x = boots[sheetNo * 7 + i]; Rectangle r = Look.R(24, 176 + i * 75, 1032, 68); Look.Glass(g, r, 16); Look.Text(g, x.Name, 25, new Rectangle(r.X + Look.S(480), r.Y, Look.S(500), r.Height), Look.White, Look.End, false); Look.Disc(g, new Rectangle(r.Right - Look.S(38), r.Y + Look.S(25), Look.S(18), Look.S(18)), x.On ? Look.Mint : Look.Grey); Look.Text(g, x.Mine ? (x.On ? "\u064A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632" : "\u0637\u0627\u0641\u064A") : x.On ? "\u062D\u0642 \u0627\u0644\u0646\u0638\u0627\u0645\u060C \u062E\u0644\u0647" : "\u062D\u0642 \u0627\u0644\u0646\u0638\u0627\u0645\u060C \u0637\u0627\u0641\u064A", 19, new Rectangle(r.X + Look.S(180), r.Y, Look.S(290), r.Height), Look.Muted, Look.Mid, true); }
+      if (boots.Count == 0) Look.Text(g, "\u0645\u0627 \u0641\u064A\u0647 \u0628\u0631\u0627\u0645\u062C \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", 28, Look.R(24, 360, 1032, 60), Look.White, Look.Mid, true); if (say == "") say = "\u0637\u0641\u0651 \u0627\u0644\u0644\u064A \u0645\u0627 \u062A\u062D\u062A\u0627\u062C\u0647 \u0639\u0646\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644. \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062C \u0646\u0641\u0633\u0647 \u0645\u0627 \u064A\u0646\u062D\u0630\u0641";
+    }
+    if (tool == TClean) {
+      Look.Glass(g, Look.R(240, 190, 600, 460), 24); ToolIcon(g, 8, Look.R(540, 0, 1, 1).X, Look.S(256), ToolColors[TClean]); Look.Text(g, sweeping || trash < 0 ? "\u0646\u062D\u0633\u0628..." : trash == 0 ? "\u0646\u0638\u064A\u0641" : Broom.Size(trash), 64, Look.R(260, 316, 560, 96), Look.White, Look.Mid, true); Look.Text(g, sweeping || trash <= 0 ? "\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0645\u0624\u0642\u062A\u0629" : "\u0641\u064A " + trashFiles.ToString("#,0") + " \u0645\u0644\u0641 \u0645\u0624\u0642\u062A", 24, Look.R(260, 420, 560, 50), Look.Muted, Look.Mid, true); if (say == "") say = "\u064A\u0645\u0633\u062D \u0627\u0644\u0645\u0624\u0642\u062A \u0627\u0644\u0644\u064A \u0623\u0642\u062F\u0645 \u0645\u0646 \u064A\u0648\u0645\u064A\u0646 \u0628\u0633. \u0635\u0648\u0631\u0643 \u0648\u0623\u0644\u0639\u0627\u0628\u0643 \u0645\u0627 \u062A\u0646\u0644\u0645\u0633";
+    }
+    DrawMore(g, ref say);
+    if (tool == TQuick && say == "") say = "\u0627\u0636\u063A\u0637\u060C \u0648\u062A\u0641\u062A\u062D \u0644\u0643 \u0635\u0641\u062D\u0629 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0639\u0644\u0649 \u0637\u0648\u0644";
+    Look.Glass(g, Look.R(24, CheckY, W - 48, 48), 14); Look.Text(g, say, 20, Look.R(40, CheckY, W - 80, 48), Look.White, Look.Mid, true);
+  }
+  static string Awake() { double h = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency / 3600; return h < 1 ? "\u0623\u0642\u0644 \u0645\u0646 \u0633\u0627\u0639\u0629" : h < 48 ? (int)h + " \u0633\u0627\u0639\u0629" : (int)(h / 24) + " \u064A\u0648\u0645\u060C \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647"; }
+  void DrawNet(Graphics g, ref string say) {
+    Rectangle r = Look.R(24, 176, 1032, 330); Look.Glass(g, r, 18); int top = 100, lost = 0, n = 0; long sum = 0; int min = int.MaxValue, max = 0; foreach (int v in pings) if (v < 0) lost++; else { n++; sum += v; min = Math.Min(min, v); max = Math.Max(max, v); top = Math.Max(top, v + 20); }
+    Rectangle a = new Rectangle(r.X + Look.S(70), r.Y + Look.S(24), r.Width - Look.S(94), r.Height - Look.S(48)); using (Pen p = new Pen(Color.FromArgb(50, 255, 255, 255), Math.Max(1f, Look.K))) for (int i = 0; i < 5; i++) { int y = a.Bottom - a.Height * i / 4; g.DrawLine(p, a.X, y, a.Right, y); Look.Text(g, (top * i / 4).ToString(), 16, new Rectangle(r.X + Look.S(8), y - Look.S(12), Look.S(54), Look.S(24)), Look.Muted, Look.End, false); }
+    using (Pen p = new Pen(ToolColors[TNet], 4f * Look.K)) using (SolidBrush bad = new SolidBrush(Look.Coral)) { p.LineJoin = LineJoin.Round; List<PointF> l = new List<PointF>(); for (int i = 0; i <= pings.Count; i++) { int v = i < pings.Count ? pings[i] : -1; float x = a.Right - (pings.Count - 1 - i) * a.Width / 89f; if (v >= 0) l.Add(new PointF(x, a.Bottom - a.Height * v / (float)top)); else { if (l.Count > 1) g.DrawLines(p, l.ToArray()); l.Clear(); if (i < pings.Count) g.FillRectangle(bad, x - 2 * Look.K, a.Y, 4 * Look.K, a.Height); } } }
+    string[] w = { "\u0627\u0644\u0628\u0646\u0642", "\u0627\u0644\u0641\u0631\u0642", "\u0627\u0644\u0636\u0627\u064A\u0639", "\u0627\u0644\u062A\u062D\u0645\u064A\u0644", "\u0627\u0644\u0631\u0641\u0639" }, z = { n == 0 ? "--" : sum / n + " ms", n == 0 ? "--" : max - min + " ms", pings.Count == 0 ? "--" : lost * 100 / pings.Count + "%", Mb(down), Mb(up) }; Color[] c = { n == 0 || sum / n > 120 ? Look.Coral : sum / n > 60 ? Look.Amber : Look.Mint, max - min > 80 ? Look.Coral : max - min > 30 ? Look.Amber : Look.Mint, lost > 1 ? Look.Coral : lost == 1 ? Look.Amber : Look.Mint, Look.White, Look.White };
+    for (int i = 0; i < 5; i++) { Rectangle q = Look.R(TileX0(i), 520, TileW, 176); Look.Glass(g, q, 18); Look.Text(g, w[i], 24, new Rectangle(q.X, q.Y + Look.S(20), q.Width, Look.S(44)), Look.Muted, Look.Mid, true); Look.Text(g, z[i], 36, new Rectangle(q.X + Look.S(8), q.Y + Look.S(76), q.Width - Look.S(16), Look.S(70)), c[i], Look.Mid, false); }
+    if (health != null) for (int i = 0; i < health.Length && i < 4; i++) { Rectangle q = Look.R(1056 - 20 - 236 - i * 244, 190, 236, 64); Look.Fill(g, q, 12, Color.FromArgb(240, 18, 20, 30)); Look.Line(g, q, 12, Tone(health[i][2]), Math.Max(1f, 2f * Look.K)); Look.Text(g, health[i][0], 17, Of(q, 10, 2, 216, 28), Look.Muted, Look.Mid, true); Look.Text(g, health[i][1], 19, Of(q, 10, 28, 216, 32), Tone(health[i][2]), Look.Mid, true); }
+    if (say == "") say = n == 0 ? "\u0645\u0627 \u0641\u064A\u0647 \u0646\u062A" : max - min > 80 || lost > 1 ? "\u0646\u062A\u0643 \u064A\u0642\u0637\u0651\u0639. \u062C\u0631\u0651\u0628 \u0633\u0644\u0643 \u0628\u062F\u0644 \u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A" : "\u0627\u0644\u062A\u062D\u0645\u064A\u0644 \u0648\u0627\u0644\u0631\u0641\u0639 \u0647\u0646\u0627 \u0627\u0644\u0644\u064A \u064A\u0635\u064A\u0631 \u0627\u0644\u062D\u064A\u0646\u060C \u0645\u0648 \u0623\u0642\u0635\u0649 \u0633\u0631\u0639\u0629 \u0646\u062A\u0643";
+  }
+  static string Mb(double v) { return v.ToString(v < 10 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + " Mb"; }
+}
+
+// ------------------------------------------------------------------ the diary: every change the menu makes, newest first
+static class Diary {
+  static readonly string Note = Path.Combine(Badge.Dir, "log.txt");
+  public static void Add(string what) { try { Directory.CreateDirectory(Badge.Dir); List<string> l = new List<string>(Read()); l.Insert(0, DateTime.Now.ToString("dd/MM HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "|" + what.Replace("|", " ")); if (l.Count > 120) l.RemoveRange(120, l.Count - 120); File.WriteAllLines(Note, l.ToArray()); } catch { } }
+  public static string[] Read() { try { return File.ReadAllLines(Note); } catch { return new string[0]; } }
+}
+
+// ------------------------------------------------------------------ single tweaks: each one is a few values of this user, so no administrator is needed, and each goes back on its own
+class Tw { public string Id, Name, Does; public int Kind; public string[] Sets; }   // Kind: 0 games, 1 speed, 2 mouse and keyboard, 3 privacy. A set = "key|value name|d or s|on|what Windows has by itself (- = nothing)"
+static class One {
+  const string CV = "Software\\Microsoft\\Windows\\CurrentVersion\\", CDM = CV + "ContentDeliveryManager", Bar = "Software\\Microsoft\\GameBar", Acc = "Control Panel\\Accessibility\\";
+  static readonly string Note = Path.Combine(Badge.Dir, "single.txt");
+  static Tw T(string id, int kind, string name, string does, params string[] sets) { return new Tw { Id = id, Kind = kind, Name = name, Does = does, Sets = sets }; }
+  public static readonly Tw[] All = {
+    T("gamemode", 0, "\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628 Game Mode", "\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u064A\u0642\u062F\u0651\u0645 \u0627\u0644\u0644\u0639\u0628\u0629 \u0639\u0644\u0649 \u063A\u064A\u0631\u0647\u0627", Bar + "|AutoGameModeEnabled|d|1|-", Bar + "|AllowAutoGameMode|d|1|-"),
+    T("dvr", 0, "\u0648\u0642\u0651\u0641 \u062A\u0633\u062C\u064A\u0644 Xbox", "\u0645\u0627 \u064A\u0633\u062C\u0644 \u0628\u0627\u0644\u062E\u0641\u0627 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", "System\\GameConfigStore|GameDVR_Enabled|d|0|1", CV + "GameDVR|AppCaptureEnabled|d|0|1"),
+    T("nexus", 0, "\u0632\u0631 \u0627\u0644\u064A\u062F \u0645\u0627 \u064A\u0641\u062A\u062D Xbox", "\u0639\u0634\u0627\u0646 \u0645\u0627 \u062A\u0637\u0644\u0639 \u0644\u0643 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", Bar + "|UseNexusForGameBarEnabled|d|0|-"),
+    T("anim", 1, "\u0628\u062F\u0648\u0646 \u062D\u0631\u0643\u0627\u062A", "\u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u062A\u0641\u062A\u062D \u0639\u0644\u0649 \u0637\u0648\u0644", "Control Panel\\Desktop\\WindowMetrics|MinAnimate|s|0|1", CV + "Explorer\\Advanced|TaskbarAnimations|d|0|1"),
+    T("glass", 1, "\u0628\u062F\u0648\u0646 \u0634\u0641\u0627\u0641\u064A\u0629", "\u064A\u062E\u0641\u0641 \u0639\u0644\u0649 \u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", CV + "Themes\\Personalize|EnableTransparency|d|0|1"),
+    T("menus", 1, "\u0642\u0648\u0627\u0626\u0645 \u0623\u0633\u0631\u0639", "\u0645\u0627 \u062A\u0633\u062A\u0646\u0649 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u062A\u0641\u062A\u062D", "Control Panel\\Desktop|MenuShowDelay|s|10|400"),
+    T("back", 1, "\u0648\u0642\u0651\u0641 \u0628\u0631\u0627\u0645\u062C \u0627\u0644\u062E\u0644\u0641\u064A\u0629", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0645\u062A\u062C\u0631 \u0645\u0627 \u062A\u0634\u062A\u063A\u0644 \u0628\u0627\u0644\u062E\u0641\u0627", CV + "BackgroundAccessApplications|GlobalUserDisabled|d|1|-"),
+    T("accel", 2, "\u0648\u0642\u0651\u0641 \u062A\u0633\u0627\u0631\u0639 \u0627\u0644\u0645\u0627\u0648\u0633", "\u0627\u0644\u0625\u064A\u0645 \u064A\u0635\u064A\u0631 \u062B\u0627\u0628\u062A", "Control Panel\\Mouse|MouseSpeed|s|0|1", "Control Panel\\Mouse|MouseThreshold1|s|0|6", "Control Panel\\Mouse|MouseThreshold2|s|0|10"),
+    T("sticky", 2, "\u0648\u0642\u0651\u0641 Sticky Keys", "Shift \u0645\u0627 \u064A\u0637\u0644\u0651\u0639 \u0644\u0643 \u0631\u0633\u0627\u0644\u0629", Acc + "StickyKeys|Flags|s|506|510", Acc + "ToggleKeys|Flags|s|58|62", Acc + "Keyboard Response|Flags|s|122|126"),
+    T("repeat", 2, "\u0643\u064A\u0628\u0648\u0631\u062F \u0623\u0633\u0631\u0639", "\u0627\u0644\u0632\u0631 \u064A\u062A\u0643\u0631\u0631 \u0628\u0633\u0631\u0639\u0629", "Control Panel\\Keyboard|KeyboardDelay|s|0|1", "Control Panel\\Keyboard|KeyboardSpeed|s|31|31"),
+    T("adid", 3, "\u0648\u0642\u0651\u0641 \u0631\u0642\u0645 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", "\u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0645\u0627 \u062A\u062A\u0628\u0639\u0643 \u0628\u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", CV + "AdvertisingInfo|Enabled|d|0|1"),
+    T("tips", 3, "\u0628\u062F\u0648\u0646 \u0627\u0642\u062A\u0631\u0627\u062D\u0627\u062A", "\u0628\u062F\u0648\u0646 \u0625\u0639\u0644\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", CDM + "|SubscribedContent-338393Enabled|d|0|1", CDM + "|SubscribedContent-353694Enabled|d|0|1", CDM + "|SubscribedContent-353696Enabled|d|0|1", CDM + "|SystemPaneSuggestionsEnabled|d|0|1"),
+    T("silent", 3, "\u0628\u062F\u0648\u0646 \u062A\u0646\u0632\u064A\u0644 \u0644\u062D\u0627\u0644\u0647", "\u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0645\u0627 \u064A\u0646\u0632\u0651\u0644 \u0628\u0631\u0627\u0645\u062C \u0645\u0646 \u0639\u0646\u062F\u0647", CDM + "|SilentInstalledAppsEnabled|d|0|1"),
+    T("tailor", 3, "\u0628\u062F\u0648\u0646 \u062A\u062E\u0635\u064A\u0635", "\u0628\u064A\u0627\u0646\u0627\u062A\u0643 \u0645\u0627 \u062A\u0646\u0633\u062A\u062E\u062F\u0645 \u0644\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A", CV + "Privacy|TailoredExperiencesWithDiagnosticDataEnabled|d|0|1"),
+    T("track", 3, "\u0644\u0627 \u064A\u062D\u0641\u0638 \u0648\u0634 \u062A\u0641\u062A\u062D", "\u0645\u0627 \u064A\u0633\u062C\u0644 \u0627\u0644\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0644\u064A \u062A\u0641\u062A\u062D\u0647\u0627", CV + "Explorer\\Advanced|Start_TrackProgs|d|0|1"),
+    T("typing", 3, "\u0644\u0627 \u064A\u062A\u0639\u0644\u0645 \u0643\u062A\u0627\u0628\u062A\u0643", "\u0645\u0627 \u064A\u062C\u0645\u0639 \u0627\u0644\u0644\u064A \u062A\u0643\u062A\u0628\u0647", "Software\\Microsoft\\InputPersonalization|RestrictImplicitTextCollection|d|1|0", "Software\\Microsoft\\InputPersonalization|RestrictImplicitInkCollection|d|1|0") };
+  public static readonly string[] ProfileNames = { "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u062E\u0635\u0648\u0635\u064A\u0629", "\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A", "\u0639\u0644\u0649 \u0643\u064A\u0641\u0643" }, ProfileEnglish = { "Gaming", "Performance", "Privacy", "Default", "Custom" };
+  static readonly string[] Picks = { "gamemode dvr nexus accel sticky", "gamemode dvr anim glass menus back repeat", "adid tips silent tailor track typing", "" };
+  static readonly string Own = Path.Combine(Badge.Dir, "custom.txt");
+  public static List<string> Of(int profile) { string s = ""; if (profile < 4) s = Picks[profile]; else try { s = File.ReadAllText(Own); } catch { } return new List<string>(s.Split(new char[] { ' ', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)); }
+  public static void Keep(List<string> ids) { try { Directory.CreateDirectory(Badge.Dir); File.WriteAllText(Own, string.Join(" ", ids.ToArray())); } catch { } }
+  public static Tw Get(string id) { return Array.Find(All, delegate(Tw t) { return t.Id == id; }); }
+
+  public static string Value(string key, string name) { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key)) { object o = k == null ? null : k.GetValue(name); return o == null ? "-" : o.ToString(); } } catch { return "-"; } }
+  public static void Put(string key, string name, string kind, string value) {
+    if (value == "-") { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key, true)) if (k != null) k.DeleteValue(name, false); return; }
+    using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(key)) if (kind == "d") k.SetValue(name, int.Parse(value), Microsoft.Win32.RegistryValueKind.DWord); else k.SetValue(name, value, Microsoft.Win32.RegistryValueKind.String);
+  }
+  public static bool On(Tw t) { foreach (string s in t.Sets) { string[] p = s.Split('|'); if (Value(p[0], p[1]) != p[3]) return false; } return true; }
+  static Dictionary<string, string> Notes() { Dictionary<string, string> d = new Dictionary<string, string>(); try { foreach (string l in File.ReadAllLines(Note)) { int i = l.IndexOf('='); if (i > 0) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { } return d; }
+  static void Save(Dictionary<string, string> d) { Directory.CreateDirectory(Badge.Dir); List<string> l = new List<string>(); foreach (KeyValuePair<string, string> n in d) l.Add(n.Key + "=" + n.Value); File.WriteAllLines(Note, l.ToArray()); }
+  public static bool Set(Tw t, bool on) {   // on: the old value is written down first; off: exactly that comes back
+    try {
+      if (On(t) == on) return true; Dictionary<string, string> d = Notes();
+      if (on) { foreach (string s in t.Sets) { string[] p = s.Split('|'); string id = p[0] + "|" + p[1]; if (!d.ContainsKey(id)) d[id] = Value(p[0], p[1]); } Save(d); }
+      foreach (string s in t.Sets) { string[] p = s.Split('|'); string id = p[0] + "|" + p[1], was; if (on) Put(p[0], p[1], p[2], p[3]); else { if (!d.TryGetValue(id, out was) || was == p[3] && was != p[4]) was = p[4]; Put(p[0], p[1], p[2], was); d.Remove(id); } }
+      if (!on) Save(d); Live(t.Id); Diary.Add((on ? "\u062A\u0637\u0628\u0651\u0642: " : "\u0631\u062C\u0639: ") + t.Name); return true;
+    } catch { return false; }
+  }
+  [StructLayout(LayoutKind.Sequential)] struct Three { public int A, B, C; }
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Spi(uint what, uint a, IntPtr b, uint how);
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SpiMouse(uint what, uint a, ref Three b, uint how);
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SpiGet(uint what, uint a, ref int b, uint how);
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", CharSet = CharSet.Unicode)] static extern bool SpiText(uint what, uint a, string b, uint how);
+  static int Num(string key, string name, int or) { int n; return int.TryParse(Value(key, name), out n) ? n : or; }
+  public static void Live(string id) {   // Windows reads these again at once; the others count from the next sign-in
+    try {
+      if (id == "accel") { Three t = new Three(); t.A = Num("Control Panel\\Mouse", "MouseThreshold1", 6); t.B = Num("Control Panel\\Mouse", "MouseThreshold2", 10); t.C = Num("Control Panel\\Mouse", "MouseSpeed", 1); SpiMouse(4, 0, ref t, 2); }
+      if (id == "repeat") { Spi(0x17, (uint)Num("Control Panel\\Keyboard", "KeyboardDelay", 1), IntPtr.Zero, 2); Spi(0x0B, (uint)Num("Control Panel\\Keyboard", "KeyboardSpeed", 31), IntPtr.Zero, 2); }
+      if (id == "cursor") Spi(0x57, 0, IntPtr.Zero, 0);
+    } catch { }
+  }
+  public static int Pointer() { int n = 10; try { SpiGet(0x70, 0, ref n, 0); } catch { } return n > 0 ? n : Num("Control Panel\\Mouse", "MouseSensitivity", 10); }
+  public static void Pointer(int n) { try { Spi(0x71, 0, (IntPtr)n, 3); Put("Control Panel\\Mouse", "MouseSensitivity", "s", n.ToString()); } catch { } Diary.Add("\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633: " + n); }
+  public static void KeyWait(int n) { try { Put("Control Panel\\Keyboard", "KeyboardDelay", "s", n.ToString()); Live("repeat"); } catch { } }
+  public static void Wall(string file) { SpiText(0x14, 0, file, 3); }
+}
+
+// ------------------------------------------------------------------ copies of the settings, to go back to
+static class Vault {
+  static readonly string Home = Path.Combine(Badge.Dir, "backups");
+  static readonly string[] Own = { "aim.txt", "hud.txt", "keys.txt", "look.txt", "profiles.txt", "my_games.txt", "custom.txt" };
+  public static string[] List() { try { string[] d = Array.ConvertAll<string, string>(Directory.GetDirectories(Home), Path.GetFileName); d = Array.FindAll(d, delegate(string n) { return System.Text.RegularExpressions.Regex.IsMatch(n, "^\\d{8}_\\d{6}$"); }); Array.Sort(d); Array.Reverse(d); return d; } catch { return new string[0]; } }
+  public static string Say(string n) { return n.Substring(6, 2) + "/" + n.Substring(4, 2) + "/" + n.Substring(0, 4) + "   " + n.Substring(9, 2) + ":" + n.Substring(11, 2); }
+  public static bool Take(Game[] games) {
+    try {
+      string d = Path.Combine(Home, DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture)); Directory.CreateDirectory(d); List<string> l = new List<string>();
+      foreach (Tw t in One.All) foreach (string s in t.Sets) { string[] p = s.Split('|'); l.Add(p[0] + "|" + p[1] + "|" + p[2] + "|" + One.Value(p[0], p[1])); } File.WriteAllLines(Path.Combine(d, "windows.txt"), l.ToArray());
+      foreach (string f in Own) { string p = Path.Combine(Badge.Dir, f); if (File.Exists(p)) File.Copy(p, Path.Combine(d, f)); }
+      foreach (Game g in games) { string f = Files.Of(g.Name); if (f != null && File.Exists(f)) File.Copy(f, Path.Combine(d, "game_" + g.Name.Replace(" ", "") + ".bak")); } Diary.Add("\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A"); return true;
+    } catch { return false; }
+  }
+  public static string Back(string name, Game[] games) {   // "" = done, otherwise the game that is open
+    string d = Path.Combine(Home, name); foreach (Game g in games) if (File.Exists(Path.Combine(d, "game_" + g.Name.Replace(" ", "") + ".bak")) && Process.GetProcessesByName(g.Exe).Length > 0) return g.Name;
+    foreach (string s in File.ReadAllLines(Path.Combine(d, "windows.txt"))) { string[] p = s.Split(new char[] { '|' }, 4); if (p.Length == 4 && Array.Exists(One.All, delegate(Tw t) { return Array.Exists(t.Sets, delegate(string x) { return x.StartsWith(p[0] + "|" + p[1] + "|" + p[2] + "|"); }); }) && One.Value(p[0], p[1]) != p[3]) One.Put(p[0], p[1], p[2], p[3]); }
+    One.Live("accel"); One.Live("repeat"); foreach (string f in Own) { string p = Path.Combine(d, f); if (File.Exists(p)) File.Copy(p, Path.Combine(Badge.Dir, f), true); }
+    foreach (Game g in games) { string from = Path.Combine(d, "game_" + g.Name.Replace(" ", "") + ".bak"), to = Files.Of(g.Name); if (!File.Exists(from) || to == null || !File.Exists(to)) continue; FileAttributes was = File.GetAttributes(to); File.SetAttributes(to, was & ~FileAttributes.ReadOnly); try { File.WriteAllBytes(to, File.ReadAllBytes(from)); } finally { File.SetAttributes(to, was); } }
+    Diary.Add("\u0631\u062C\u0639\u062A \u0646\u0633\u062E\u0629 " + Say(name)); return "";
+  }
+}
+
+// ------------------------------------------------------------------ mods: the menu's own, drawn here and put on with one press; for games only their official pages
+class Mod { public string Id, Name, Does, For, Ver = "1.0", Url, Needs; public Color A, B; }
+static class Mods {
+  static Mod M(string id, string of, string name, string does, int a, int b, string url, string needs) { return new Mod { Id = id, For = of, Name = name, Does = does, A = Color.FromArgb(255, a >> 16 & 255, a >> 8 & 255, a & 255), B = Color.FromArgb(255, b >> 16 & 255, b >> 8 & 255, b & 255), Url = url, Needs = needs }; }
+  public static readonly Mod[] All = {
+    M("cur1", "Windows", "\u0645\u0627\u0648\u0633 \u0628\u0646\u0641\u0633\u062C\u064A \u0646\u064A\u0648\u0646", "\u0634\u0643\u0644 \u0645\u0627\u0648\u0633 \u0644\u0644\u0648\u064A\u0646\u062F\u0648\u0632", 0xA070FF, 0x4B1FB8, null, null), M("cur2", "Windows", "\u0645\u0627\u0648\u0633 \u0646\u0627\u0631\u064A", "\u0634\u0643\u0644 \u0645\u0627\u0648\u0633 \u0644\u0644\u0648\u064A\u0646\u062F\u0648\u0632", 0xFFB43C, 0xE0341E, null, null), M("cur3", "Windows", "\u0645\u0627\u0648\u0633 \u062B\u0644\u062C\u064A", "\u0634\u0643\u0644 \u0645\u0627\u0648\u0633 \u0644\u0644\u0648\u064A\u0646\u062F\u0648\u0632", 0xE8FBFF, 0x2D9BE0, null, null),
+    M("wall1", "Windows", "\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u0639\u0627\u0635\u0641\u0629", "\u062E\u0644\u0641\u064A\u0629 \u0644\u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", 0x232A4A, 0x0A0D18, null, null), M("wall2", "Windows", "\u062E\u0644\u0641\u064A\u0629 \u0628\u0646\u0641\u0633\u062C\u064A\u0629", "\u062E\u0644\u0641\u064A\u0629 \u0644\u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", 0x6B3FD0, 0x120A26, null, null),
+    M("aim1", "\u0627\u0644\u0645\u0646\u064A\u0648", "\u0625\u064A\u0645 \u0627\u0644\u0645\u062D\u062A\u0631\u0641", "\u062A\u0642\u0627\u0637\u0639 \u0635\u063A\u064A\u0631 \u0623\u062E\u0636\u0631", 0x39FF6A, 0x101826, null, null), M("aim2", "\u0627\u0644\u0645\u0646\u064A\u0648", "\u0625\u064A\u0645 \u0627\u0644\u0642\u0644\u0628", "\u0642\u0644\u0628 \u0648\u0631\u062F\u064A", 0xFF4AF0, 0x101826, null, null), M("aim3", "\u0627\u0644\u0645\u0646\u064A\u0648", "\u0625\u064A\u0645 \u0627\u0644\u0646\u062C\u0645\u0629", "\u0646\u062C\u0645\u0629 \u0635\u0641\u0631\u0627\u0621", 0xFFE600, 0x101826, null, null),
+    M("rl", "Rocket League", "\u0645\u0627\u0628\u0627\u062A \u0627\u0644\u0644\u0627\u0639\u0628\u064A\u0646", "\u0635\u0641\u062D\u0629 Steam Workshop", 0x4BA3E3, 0x0E2A55, "https://steamcommunity.com/app/252950/workshop/", "Rocket League"), M("rb", "Roblox", "\u0644\u0628\u0633 \u0627\u0644\u0634\u062E\u0635\u064A\u0629", "\u0635\u0641\u062D\u0629 \u0631\u0648\u0628\u0644\u0648\u0643\u0633 \u0627\u0644\u0631\u0633\u0645\u064A\u0629", 0xE85D5D, 0x3A1010, "https://www.roblox.com/my/avatar", "Roblox"), M("fn", "Fortnite", "\u0645\u0627\u0628\u0627\u062A \u0627\u0644\u0644\u0627\u0639\u0628\u064A\u0646", "\u0635\u0641\u062D\u0629 \u0641\u0648\u0631\u062A \u0646\u0627\u064A\u062A \u0627\u0644\u0631\u0633\u0645\u064A\u0629", 0x9A7BF0, 0x24124E, "https://www.fortnite.com/discover", "Fortnite") };
+  static readonly string Dir = Path.Combine(Badge.Dir, "mods"), Note = Path.Combine(Badge.Dir, "mods.txt"); const string Cur = "Control Panel\\Cursors", Desk = "Control Panel\\Desktop";
+  static string Kind(string id) { return id.StartsWith("cur") ? "cur" : id.StartsWith("wall") ? "wall" : "aim"; }
+  static List<string[]> Notes() { List<string[]> l = new List<string[]>(); try { foreach (string s in File.ReadAllLines(Note)) { string[] p = s.Split(new char[] { '|' }, 4); if (p.Length == 4) l.Add(p); } } catch { } return l; }   // kind, mod, version, what was there before
+  static void Save(List<string[]> l) { Directory.CreateDirectory(Badge.Dir); File.WriteAllLines(Note, l.ConvertAll<string>(delegate(string[] p) { return string.Join("|", p); }).ToArray()); }
+  public static bool On(Mod m) { return Notes().Exists(delegate(string[] p) { return p[1] == m.Id; }); }
+  public static bool Install(Mod m) {
+    try {
+      Directory.CreateDirectory(Dir); string k = Kind(m.Id), old; List<string[]> l = Notes(); string[] have = l.Find(delegate(string[] p) { return p[0] == k; });
+      old = have != null ? have[3] : k == "cur" ? One.Value(Cur, "Arrow") : k == "wall" ? One.Value(Desk, "Wallpaper") : string.Join(" ", Array.ConvertAll<int, string>(GameAim.Dot.Read(), Convert.ToString));   // one of a kind at a time; the very first state is what comes back
+      l.RemoveAll(delegate(string[] p) { return p[0] == k; }); l.Add(new string[] { k, m.Id, m.Ver, old }); Save(l);
+      if (k == "cur") { string f = Path.Combine(Dir, m.Id + ".cur"); File.WriteAllBytes(f, CurFile(m)); One.Put(Cur, "Arrow", "s", f); One.Live("cursor"); }
+      if (k == "wall") { string f = Path.Combine(Dir, m.Id + ".bmp"); Rectangle s = Screen.PrimaryScreen.Bounds; using (Bitmap b = Wall(m, s.Width, s.Height)) b.Save(f, ImageFormat.Bmp); One.Wall(f); }
+      if (k == "aim") { int[] v = GameAim.Dot.Read(); v[0] = m.Id == "aim1" ? 1 : m.Id == "aim2" ? 16 : 17; v[1] = m.Id == "aim1" ? 0 : m.Id == "aim2" ? 4 : 3; v[2] = 0; GameAim.Dot.Write(v); }
+      Diary.Add("\u062A\u0631\u0643\u0651\u0628 \u0645\u0648\u062F: " + m.Name); return true;
+    } catch { return false; }
+  }
+  public static bool Remove(Mod m) {
+    try {
+      List<string[]> l = Notes(); string[] p = l.Find(delegate(string[] x) { return x[1] == m.Id; }); if (p == null) return true; string k = p[0], old = p[3];
+      if (k == "cur") { One.Put(Cur, "Arrow", "s", old); One.Live("cursor"); } if (k == "wall") One.Wall(old == "-" ? "" : old);
+      if (k == "aim") { int[] v = GameAim.Dot.Read(); string[] o = old.Split(' '); for (int i = 0; i < 3 && i < o.Length; i++) int.TryParse(o[i], out v[i]); GameAim.Dot.Write(v); }
+      l.Remove(p); Save(l); Diary.Add("\u0627\u0646\u0634\u0627\u0644 \u0645\u0648\u062F: " + m.Name); return true;
+    } catch { return false; }
+  }
+  public static void Arrow(Graphics g, Mod m, float x, float y, float u) {
+    using (GraphicsPath p = new GraphicsPath()) { p.AddPolygon(new PointF[] { new PointF(x, y), new PointF(x, y + 23 * u), new PointF(x + 5.6f * u, y + 17.6f * u), new PointF(x + 9.8f * u, y + 26 * u), new PointF(x + 13.6f * u, y + 24 * u), new PointF(x + 9.6f * u, y + 16 * u), new PointF(x + 16.6f * u, y + 16 * u) }); using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(x - 1, y - 1, 20 * u, 30 * u), m.A, m.B, 60f)) g.FillPath(b, p); using (Pen n = new Pen(Color.White, 1.5f * u)) { n.LineJoin = LineJoin.Round; g.DrawPath(n, p); } }
+  }
+  static byte[] CurFile(Mod m) {
+    using (Bitmap b = new Bitmap(32, 32, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(b)) { g.SmoothingMode = SmoothingMode.AntiAlias; Arrow(g, m, 1.5f, 1.5f, 1f); }
+      using (MemoryStream s = new MemoryStream()) using (BinaryWriter w = new BinaryWriter(s)) {
+        w.Write((short)0); w.Write((short)2); w.Write((short)1); w.Write((byte)32); w.Write((byte)32); w.Write((short)0); w.Write((short)1); w.Write((short)1); w.Write(40 + 32 * 32 * 4 + 32 * 4); w.Write(22);
+        w.Write(40); w.Write(32); w.Write(64); w.Write((short)1); w.Write((short)32); w.Write(0); w.Write(32 * 32 * 4 + 32 * 4); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+        for (int y = 31; y >= 0; y--) for (int x = 0; x < 32; x++) w.Write(b.GetPixel(x, y).ToArgb()); for (int y = 31; y >= 0; y--) { int row = 0; for (int x = 0; x < 32; x++) if (b.GetPixel(x, y).A == 0) row |= 1 << (x / 8 * 8 + 7 - x % 8); w.Write(row); } w.Flush(); return s.ToArray();
+      }
+    }
+  }
+  public static Bitmap Wall(Mod m, int w, int h) {
+    Bitmap b = new Bitmap(w, h, PixelFormat.Format24bppRgb); Random r = new Random(8);
+    using (Graphics g = Graphics.FromImage(b)) {
+      g.SmoothingMode = SmoothingMode.AntiAlias; using (LinearGradientBrush q = new LinearGradientBrush(new Rectangle(0, -1, w, h + 2), m.A, m.B, 90f)) g.FillRectangle(q, 0, 0, w, h); float u = h / 100f;
+      using (Pen p = new Pen(Color.FromArgb(46, 200, 215, 255), Math.Max(1f, .16f * u))) for (int i = 0; i < 260; i++) { float x = (float)r.NextDouble() * w * 1.1f, y = (float)r.NextDouble() * h, l = (3 + (float)r.NextDouble() * 5) * u; g.DrawLine(p, x, y, x - l * .16f, y + l); }
+      List<PointF> z = new List<PointF>(); float bx = w * .7f, by = 0; while (by < h * .74f) { z.Add(new PointF(bx, by)); bx += ((float)r.NextDouble() - .55f) * 9 * u; by += (3 + (float)r.NextDouble() * 5) * u; } PointF[] a = z.ToArray(); int[] thick = { 40, 18, 7, 0 }, see = { 14, 30, 70, 255 }; for (int i = 0; i < 4; i++) using (Pen p = new Pen(Color.FromArgb(see[i], 225, 220, 255), Math.Max(1f, (thick[i] / 10f + .4f) * u))) { p.LineJoin = LineJoin.Round; g.DrawLines(p, a); }
+      using (SolidBrush q = new SolidBrush(Color.FromArgb(255, 5, 7, 14))) using (SolidBrush lit = new SolidBrush(Color.FromArgb(210, 255, 201, 77))) for (float x = 0; x < w; ) { float bw = (5 + (float)r.NextDouble() * 8) * u, t = (10 + (float)r.NextDouble() * 20) * u; g.FillRectangle(q, x, h - t, bw + 1, t); for (float y = h - t + 2 * u; y < h - 2 * u; y += 3 * u) for (float c = x + 1.2f * u; c < x + bw - 1.4f * u; c += 2.2f * u) if (r.NextDouble() < .16) g.FillRectangle(lit, c, y, .9f * u, 1.1f * u); x += bw; }
+    }
+    return b;
+  }
+  public static void Picture(Graphics g, Mod m, Rectangle r) {
+    Region was = g.Clip; using (GraphicsPath p = Look.Round(new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), Look.S(14))) {
+      g.SetClip(p); if (m.Id.StartsWith("wall")) { using (Bitmap b = Wall(m, r.Width, r.Height)) g.DrawImage(b, r.X, r.Y); } else using (LinearGradientBrush b = new LinearGradientBrush(r, m.Url != null ? m.A : Color.FromArgb(255, 40, 46, 66), m.Url != null ? m.B : Color.FromArgb(255, 14, 17, 28), 60f)) g.FillRectangle(b, r); g.Clip = was;
+      float x = r.X + r.Width / 2f, y = r.Y + r.Height / 2f, u = Look.K; if (m.Id.StartsWith("cur")) Arrow(g, m, x - 17 * u, y - 27 * u, 2.1f * u); if (m.Id.StartsWith("aim")) GameAim.Dot.Draw(g, m.Id == "aim1" ? 1 : m.Id == "aim2" ? 16 : 17, m.A, 3.4f * u, x, y); g.SmoothingMode = SmoothingMode.AntiAlias; if (m.Url != null) Look.Text(g, m.For, 24, r, Look.White, Look.Mid, false);
+    }
+  }
+}
+
+public partial class MenuForm {
+  // ---------------------------------------------------------------- the list on the left
+  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TMods, PAim, PTool, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 13, 17, 9, 11 };
+  int group, prof, onlyFor; string find = ""; List<string> custom; List<string[]> advice = new List<string[]>(); bool scanning, testing; string[][] health; Dictionary<string, bool> applied = new Dictionary<string, bool>(); readonly Dictionary<string, Bitmap> shots = new Dictionary<string, Bitmap>();
+  void BuildSide() {
+    for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 128 + i * 57, Side - 24, 51, delegate { if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
+    Btn s = Make(top, "\u0628\u062D\u062B", Look.Grey, Look.White, 21, 470, 26, 586, 52, delegate { OpenTool(TFind); }); s.Name = "Search"; s.Art = DrawSearch;
+  }
+  bool SideOn(int i) { int to = SideTo[i]; if (to >= 100) return page == PSub && (tool == to - 100 || tool == TProfile && to - 100 == TLib); return page == to || page == PGame && to == PHome || page == PSub && tool <= 9 && to == PTool; }
+  void DrawSideBack(Graphics g) {
+    using (SolidBrush b = new SolidBrush(Color.FromArgb(225, 13, 14, 20))) g.FillRectangle(b, 0, 0, Look.S(Side), ui.H); using (SolidBrush b = new SolidBrush(Color.FromArgb(120, Skin.Accent))) g.FillRectangle(b, Look.S(Side) - Look.S(2), 0, Look.S(2), ui.H);
+    Look.Text(g, "GAME MENU", 26, Look.R(-Side + 12, 24, Side - 24, 46), Look.White, Look.Mid, false); Look.Text(g, "Discord: 8go6", 17, Look.R(-Side + 12, 72, Side - 24, 28), Skin.Accent, Look.Mid, false); if (latest) Look.Text(g, "\u0622\u062E\u0631 \u0646\u0633\u062E\u0629  " + Newer.Version, 15, Look.R(-Side + 12, 756, Side - 24, 24), Look.Muted, Look.Mid, true);
+  }
+  void DrawSide(Graphics g, Btn b) {
+    int i = int.Parse(b.Name.Substring(5)) - 1; bool on = SideOn(i); Rectangle r = b.R; if (on) Look.Fill(g, r, 12, Skin.Accent); Color c = on ? Look.Ink : Look.White;
+    Look.Text(g, b.Text, 21, new Rectangle(r.X + Look.S(8), r.Y, r.Width - Look.S(62), r.Height), c, Look.End, true); GraphicsState s = g.Save(); g.TranslateTransform(r.Right - Look.S(28), r.Y + r.Height / 2f); g.ScaleTransform(.42f, .42f); ToolIcon(g, SideIcon[i], 0, 0, on ? Look.Ink : Skin.Accent); g.Restore(s);
+  }
+  void DrawSearch(Graphics g, Btn b) { bool on = page == PSub && tool == TFind; Look.Glass(g, b.R, 14); if (on) Look.Line(g, b.R, 14, Skin.Accent, Math.Max(2f, 3f * Look.K)); Look.Text(g, find == "" ? (on ? "\u0627\u0643\u062A\u0628 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647..." : "\u0628\u062D\u062B \u0633\u0631\u064A\u0639") : find, 21, new Rectangle(b.R.X + Look.S(16), b.R.Y, b.R.Width - Look.S(76), b.R.Height), find == "" ? Look.Muted : Look.White, Look.End, true); GraphicsState s = g.Save(); g.TranslateTransform(b.R.Right - Look.S(30), b.R.Y + b.R.Height / 2f); g.ScaleTransform(.38f, .38f); ToolIcon(g, 12, 0, 0, Look.Muted); g.Restore(s); }
+  protected override void OnKeyPress(KeyPressEventArgs e) {
+    base.OnKeyPress(e); if (page != PSub || tool != TFind || cover || hello) return; if (e.KeyChar == '\b') { if (find.Length > 0) find = find.Substring(0, find.Length - 1); } else if (e.KeyChar >= ' ' && find.Length < 30) find += e.KeyChar; else return; e.Handled = true; Lay(); dirty = true;
+  }
+  static string Fold(string s) { return s.ToLowerInvariant().Replace('\u0623', '\u0627').Replace('\u0625', '\u0627').Replace('\u0622', '\u0627').Replace('\u0629', '\u0647').Replace('\u0649', '\u064A').Replace("\u0640", ""); }
+  List<KeyValuePair<string[], Action>> Hits() {   // name, what it is
+    List<KeyValuePair<string[], Action>> l = new List<KeyValuePair<string[], Action>>(); string f = Fold(find.Trim()); if (f == "") return l; Action<string, string, string, Action> add = delegate(string name, string what, string more, Action go) { if (l.Count < 8 && Fold(name + " " + more).Contains(f)) l.Add(new KeyValuePair<string[], Action>(new string[] { name, what }, go)); };
+    foreach (Tw t in One.All) { Tw x = t; add(t.Name, "\u062A\u0648\u064A\u0643", t.Does, delegate { group = x.Kind + 1; OpenTool(TOne); }); } for (int i = 0; i < 10; i++) { int n = i; add(ToolNames[i], "\u0623\u062F\u0627\u0629", ToolDoes[i], delegate { OpenTool(n); }); }
+    foreach (Game g in games) { Game x = g; add(g.Name, "\u0644\u0639\u0628\u0629", "", delegate { ShowSheet(x); }); } foreach (Mod m in Mods.All) { Mod x = m; add(m.Name, "\u0645\u0648\u062F", m.Does + " " + m.For, delegate { onlyFor = 0; OpenTool(TMods); }); }
+    for (int i = 0; i < SideNames.Length; i++) { int n = i; add(SideNames[i], "\u0635\u0641\u062D\u0629", "", delegate { foreach (Btn b in top) if (b.Name == "Side " + (n + 1)) b.Do(); }); } for (int i = 0; i < 7; i++) add(KindNames[i], "\u062A\u0648\u064A\u0643 \u062C\u0647\u0627\u0632", KindDoes[i], delegate { Quit(); page = PTweak; Speak(); }); return l;
+  }
+
+  // ---------------------------------------------------------------- the buttons of the new pages
+  static readonly string[] Groups = { "\u0627\u0644\u0643\u0644", "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u0645\u0627\u0648\u0633 \u0648\u0643\u064A\u0628\u0648\u0631\u062F", "\u062E\u0635\u0648\u0635\u064A\u0629" }, Shops = { "\u0627\u0644\u0643\u0644", "Windows", "\u0627\u0644\u0645\u0646\u064A\u0648", "Roblox", "Rocket League", "Fortnite" };
+  List<Tw> OfGroup() { return new List<Tw>(Array.FindAll(One.All, delegate(Tw t) { return group == 0 || t.Kind == group - 1; })); }
+  List<Mod> Shop() { return new List<Mod>(Array.FindAll(Mods.All, delegate(Mod m) { return onlyFor == 0 || m.For == Shops[onlyFor]; })); }
+  static Rectangle Card(int i) { return Look.R(1056 - 510 - i % 2 * 522, 232 + i / 2 * 118, 510, 108); }
+  static Rectangle ModCard(int i) { return Look.R(1056 - 336 - i % 3 * 348, 232 + i / 3 * 236, 336, 226); }
+  Btn In(Rectangle c, string text, Color fill, Color ink, int px, int x, int y, int w, int h, string name, Action act) { Btn b = Make(sub, text, fill, ink, px, 0, 0, 1, 1, act); b.R = new Rectangle(c.X + Look.S(x), c.Y + Look.S(y), Look.S(w), Look.S(h)); b.Name = name; return b; }
+  void Flip(Tw t) { bool on = !One.On(t); hint = One.Set(t, on) ? (on ? "\u062A\u0637\u0628\u0651\u0642: " : "\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644: ") + t.Name : "\u0645\u0627 \u0636\u0628\u0637: " + t.Name; Lay(); dirty = true; }
+  void Tabs(string[] names, int now, Action<int> go) { int n = names.Length, w = (1032 - (n - 1) * 10) / n; for (int i = 0; i < n; i++) { int k = i; Btn b = Chip(names[i], 21, 1056 - w - i * (w + 10), 168, w, 52, now == i, delegate { sheetNo = 0; go(k); Lay(); dirty = true; }); if (now == i) b.Fill = Skin.Accent; b.Arabic = names[i][0] > 200; } }
+  bool Has(Game g) { return g != null && (g.Shortcut() != null || g.Name == "For Honor" && g.Url != null || lib.Exists(delegate(Lib x) { return x.Known == g; })); }
+  string Fits(Mod m) { if (m.Needs == null) return ""; Game g = Array.Find(games, delegate(Game x) { return x.Name == m.Needs; }); return Has(g) ? "" : "\u062A\u062D\u062A\u0627\u062C " + m.Needs + " \u0627\u0644\u0623\u0635\u0644\u064A\u0629"; }
+  void LayMore() {
+    applied.Clear(); if (tool == TOne || tool == TProf || tool == TDash) foreach (Tw t in One.All) applied[t.Id] = One.On(t);
+    if (tool == TDash) {
+      string[] n = { "\u0646\u0638\u0651\u0641 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0641\u062D\u0635 \u0630\u0643\u064A", "\u0627\u0644\u0639\u062F\u0627\u062F", "\u0648\u0636\u0639 \u0627\u0644\u0644\u0639\u0628", "\u062E\u0630 \u0646\u0633\u062E\u0629" }; Action[] a = { delegate { OpenTool(TClean); }, delegate { OpenTool(TAuto); }, delegate { SetHud(GameAim.Hud.Read()[0] == 0, true); Lay(); dirty = true; }, delegate { Flip(One.Get("gamemode")); }, delegate { hint = Vault.Take(games) ? "\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629" : "\u0645\u0627 \u0636\u0628\u0637\u062A \u0627\u0644\u0646\u0633\u062E\u0629"; dirty = true; } };
+      bool[] on = { false, false, GameAim.Hud.Read()[0] == 1, applied["gamemode"], false }; for (int i = 0; i < 5; i++) { Btn b = Chip(n[i], 23, TileX0(i), 634, TileW, 66, on[i], a[i]); b.Name = "Quick " + (i + 1); if (on[i]) b.Fill = Look.Mint; }
+    }
+    if (tool == TOne) {
+      Tabs(Groups, group, delegate(int i) { group = i; }); List<Tw> l = OfGroup(); Pager(l.Count, 8); for (int i = 0; i < 8 && sheetNo * 8 + i < l.Count; i++) { Tw t = l[sheetNo * 8 + i]; bool on = applied[t.Id]; In(Card(i), on ? "\u0631\u062C\u0651\u0639\u0647" : "\u0637\u0628\u0651\u0642", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 23, 14, 26, 124, 56, "Tweak " + t.Id, delegate { Flip(t); }); }
+    }
+    if (tool == TProf) {
+      Tabs(One.ProfileNames, prof, delegate(int i) { prof = i; }); if (prof == 4 && custom == null) custom = One.Of(4);
+      if (prof == 4) for (int i = 0; i < One.All.Length; i++) { Tw t = One.All[i]; int x = i; bool on = custom.Contains(t.Id); Btn b = Chip(t.Name, 18, 1056 - 250 - i % 4 * 260, 236 + i / 4 * 84, 250, 74, on, delegate { if (!custom.Remove(t.Id)) custom.Add(t.Id); One.Keep(custom); Lay(); dirty = true; }); b.Name = "Pick " + t.Id; if (on) b.Fill = Look.Mint; }
+      Btn go = Make(sub, prof == 3 ? "\u0631\u062C\u0651\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A" : "\u0637\u0628\u0651\u0642 \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644", prof == 3 ? Look.Amber : Skin.Accent, Look.Ink, 28, 300, 604, 480, 84, delegate { UseProfile(); }); go.Name = "Apply profile";
+    }
+    if (tool == TAuto) {
+      Btn b = Make(sub, scanning ? "\u0646\u0641\u062D\u0635..." : "\u0627\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u064A", Look.Grey, Look.White, 24, 24, 624, 300, 70, delegate { Scan(); }); b.Name = "Scan"; b.On = !scanning; bool any = advice.Exists(delegate(string[] x) { return x[2].StartsWith("tw:"); });
+      if (any) { b = Make(sub, "\u0637\u0628\u0651\u0642 \u0627\u0644\u0645\u0642\u062A\u0631\u062D", Skin.Accent, Look.Ink, 27, 340, 624, 716, 70, delegate { int n = 0; foreach (string[] x in advice) if (x[2].StartsWith("tw:") && One.Set(One.Get(x[2].Substring(3)), true)) n++; Scan(); hint = "\u062A\u0637\u0628\u0651\u0642 " + n + " \u062A\u0648\u064A\u0643. \u0648\u062A\u0631\u062C\u0651\u0639\u0647\u0627 \u0645\u0646 \u00AB\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643\u00BB"; }); b.Name = "Apply advice"; }
+      for (int i = 0; i < advice.Count && i < 7; i++) { string[] x = advice[i]; if (x[2] == "") continue; b = Make(sub, x[2].StartsWith("tw:") ? "\u0637\u0628\u0651\u0642" : "\u0627\u0641\u062A\u062D", x[2].StartsWith("tw:") ? Skin.Accent : Look.Grey, x[2].StartsWith("tw:") ? Look.Ink : Look.White, 21, 38, 172 + i * 63 + 5, 130, 46, delegate { Follow(x[2]); }); b.Name = "Advice " + (i + 1); }
+    }
+    if (tool == TMods) {
+      Tabs(Shops, onlyFor, delegate(int i) { onlyFor = i; }); List<Mod> l = Shop(); Pager(l.Count, 6);
+      for (int i = 0; i < 6 && sheetNo * 6 + i < l.Count; i++) { Mod m = l[sheetNo * 6 + i]; bool on = m.Url == null && Mods.On(m); string no = Fits(m); Btn b = In(ModCard(i), m.Url != null ? "\u0627\u0641\u062A\u062D \u0627\u0644\u0635\u0641\u062D\u0629" : on ? "\u0634\u064A\u0644\u0647" : "\u0631\u0643\u0651\u0628\u0647", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 21, 12, 172, 150, 44, "Mod " + m.Id, delegate { if (m.Url != null) { if (!Open(m.Url)) hint = "\u0645\u0627 \u0627\u0646\u0641\u062A\u062D\u062A"; } else { bool ok = on ? Mods.Remove(m) : Mods.Install(m); dot = GameAim.Dot.Read(); hint = !ok ? "\u0645\u0627 \u0636\u0628\u0637" : on ? "\u0627\u0646\u0634\u0627\u0644\u060C \u0648\u0631\u062C\u0639 \u0645\u062B\u0644 \u0642\u0628\u0644" : "\u062A\u0631\u0643\u0651\u0628: " + m.Name; } Lay(); dirty = true; }); if (no != "") b.On = false; }
+    }
+    if (tool == TBack) {
+      Btn b = Make(sub, "\u062E\u0630 \u0646\u0633\u062E\u0629 \u0627\u0644\u062D\u064A\u0646", Skin.Accent, Look.Ink, 24, 548, 172, 508, 66, delegate { hint = Vault.Take(games) ? "\u0627\u0646\u062D\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0643" : "\u0645\u0627 \u0636\u0628\u0637\u062A \u0627\u0644\u0646\u0633\u062E\u0629"; Lay(); dirty = true; }); b.Name = "Take copy"; b = Make(sub, "\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0648\u064A\u0646\u062F\u0648\u0632", Look.Grey, Look.White, 24, 24, 172, 508, 66, delegate { Point(); }); b.Name = "Restore point";
+      string[] l = Vault.List(); for (int i = 0; i < 5 && i < l.Length; i++) { string n = l[i]; b = Make(sub, "\u0631\u062C\u0651\u0639\u0647\u0627", Look.Amber, Look.Ink, 21, 560, 302 + i * 76 + 8, 120, 50, delegate { Cover("\u0646\u0631\u062C\u0651\u0639 \u0647\u0630\u064A \u0627\u0644\u0646\u0633\u062E\u0629\u061F", "\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0648\u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u0648\u0627\u0644\u0645\u0646\u064A\u0648 \u062A\u0631\u062C\u0639 \u0645\u062B\u0644 " + Vault.Say(n), false, Look.Amber, null, "\u0631\u062C\u0651\u0639\u0647\u0627", delegate { Hide(true); string w; try { w = Vault.Back(n, games); hint = w == "" ? "\u0631\u062C\u0639\u062A \u0627\u0644\u0646\u0633\u062E\u0629" : "\u0633\u0643\u0651\u0631 " + w + " \u0623\u0648\u0644"; } catch { hint = "\u0645\u0627 \u0636\u0628\u0637\u062A"; } dot = GameAim.Dot.Read(); Lay(); dirty = true; }, "\u0644\u0627"); }); b.Name = "Copy " + (i + 1); }
+    }
+    if (tool == TMouse) {
+      int p = One.Pointer(); int[] v = { 4, 6, 8, 10, 12, 14, 16, 20 }; for (int i = 0; i < 8; i++) { int n = v[i]; Chip(n.ToString(), 24, 1036 - 118 - i * 126, 226, 118, 62, p == n, delegate { One.Pointer(n); hint = "\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633 \u0635\u0627\u0631\u062A " + n; Lay(); dirty = true; }).Name = "Pointer " + n; }
+      int wait; int.TryParse(One.Value("Control Panel\\Keyboard", "KeyboardDelay"), out wait); string[] w = { "\u0639\u0644\u0649 \u0637\u0648\u0644", "\u0633\u0631\u064A\u0639", "\u0639\u0627\u062F\u064A", "\u0628\u0637\u064A\u0621" }; for (int i = 0; i < 4; i++) { int n = i; Chip(w[i], 23, 1036 - 244 - i * 252, 362, 244, 62, wait == n, delegate { One.KeyWait(n); Lay(); dirty = true; }).Name = "Wait " + n; }
+      string[] t = { "accel", "sticky", "repeat" }; for (int i = 0; i < 3; i++) { Tw x = One.Get(t[i]); bool on = One.On(x); In(Look.R(1056 - 336 - i * 348, 446, 336, 246), on ? "\u0631\u062C\u0651\u0639\u0647" : "\u0637\u0628\u0651\u0642", on ? Look.Grey : Skin.Accent, on ? Look.White : Look.Ink, 24, 40, 166, 256, 60, "Tweak " + x.Id, delegate { Flip(x); }); }
+    }
+    if (tool == TScreen) {
+      List<int> r = Win.Rates(); int n = Math.Max(1, Math.Min(7, r.Count)), w = (1000 - (n - 1) * 10) / n; for (int i = 0; i < r.Count && i < 7; i++) { int hz = r[i]; Chip(hz + " Hz", 24, 1036 - w - i * (w + 10), 240, w, 72, rate == hz, delegate { if (hz == rate) return; faster = hz; TryRate(delegate { Hide(true); OpenTool(TScreen); }); }).Name = "Rate " + hz; }
+      string[] s = { "\u0627\u0644\u062F\u0642\u0629 \u0648\u0627\u0644\u062D\u062C\u0645", "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0627\u0644\u0644\u064A\u0644\u064A\u0629" }, u = { "display", "display-advancedgraphics", "nightlight" }; for (int i = 0; i < 3; i++) { string to = "ms-settings:" + u[i]; Make(sub, s[i], Look.Grey, Look.White, 25, 1036 - 326 - i * 337, 420, 326, 90, delegate { Open(to); }).Name = "Page " + u[i]; }
+    }
+    if (tool == TFind) { List<KeyValuePair<string[], Action>> h = Hits(); for (int i = 0; i < h.Count; i++) { Action go = h[i].Value; Make(sub, "\u0627\u0641\u062A\u062D", Skin.Accent, Look.Ink, 22, 38, 172 + i * 66 + 7, 130, 46, delegate { find = ""; go(); }).Name = "Hit " + (i + 1); } if (find != "") Make(sub, "\u0627\u0645\u0633\u062D", Look.Grey, Look.White, 21, 24, 104, 130, 52, delegate { find = ""; Lay(); dirty = true; }).Name = "Clear search"; }
+  }
+  void UseProfile() {
+    string title = One.ProfileNames[prof]; List<string> want = One.Of(prof); if (prof == 4 && want.Count == 0) { hint = "\u0627\u062E\u062A\u0631 \u0645\u0646 \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0623\u0648\u0644"; dirty = true; return; }
+    Cover(prof == 3 ? "\u0646\u0631\u062C\u0651\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A\u061F" : "\u0646\u0637\u0628\u0651\u0642 \u0628\u0631\u0648\u0641\u0627\u064A\u0644 " + title + "\u061F", prof == 3 ? "\u062A\u0631\u062C\u0639 \u062A\u0648\u064A\u0643\u0627\u062A \u00AB\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643\u00BB \u0628\u0633. \u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0643\u0628\u064A\u0631\u0629 \u0645\u0646 \u0635\u0641\u062D\u062A\u0647\u0627" : want.Count + " \u062A\u0648\u064A\u0643\u060C \u0648\u062A\u0631\u062C\u0639 \u0645\u062A\u0649 \u0645\u0627 \u062A\u0628\u064A", false, Skin.Accent, null, "\u0643\u0645\u0651\u0644", delegate {
+      Hide(true); int bad = 0; foreach (Tw t in One.All) { bool on = want.Contains(t.Id); if (prof == 3 ? One.On(t) && !One.Set(t, false) : on && !One.Set(t, true)) bad++; } Diary.Add("\u0628\u0631\u0648\u0641\u0627\u064A\u0644: " + title); hint = bad == 0 ? "\u062A\u0645. \u0628\u0639\u0636\u0647\u0627 \u064A\u0643\u0645\u0644 \u0628\u0639\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0634\u063A\u064A\u0644" : "\u062A\u0645\u060C \u0628\u0633 " + bad + " \u0645\u0627 \u0636\u0628\u0637\u062A"; Lay(); dirty = true;
+    }, "\u0644\u0627");
+  }
+  void Scan() {
+    scanning = true; hint = ""; Lay(); dirty = true; int fit = Mine();
+    Thread t = new Thread(delegate() {
+      List<string[]> l = new List<string[]>(); int n; long junk = Broom.Go(false, out n); List<Boot> b = Boots.All().FindAll(delegate(Boot x) { return x.On && x.Mine; }); bool pack = Has("KIND_" + Kinds[fit].ToUpper()); Thread.Sleep(500);   // name, colour, what a press does
+      l.Add(new string[] { "\u062C\u0647\u0627\u0632\u0643: " + KindNames[fit] + (pack ? "\u060C \u0648\u062A\u0648\u064A\u0643\u0647 \u0634\u063A\u0627\u0644" : "\u060C \u0648\u062A\u0648\u064A\u0643\u0647 \u0645\u0627 \u0627\u0634\u062A\u063A\u0644"), pack ? "g" : "a", pack ? "" : "pack" }); if (faster > 0) l.Add(new string[] { "\u0634\u0627\u0634\u062A\u0643 \u0639\u0644\u0649 " + rate + " \u0648\u062A\u0642\u062F\u0631 " + faster, "a", "rate" }); if (diskFull) l.Add(new string[] { "\u0627\u0644\u0642\u0631\u0635 \u0634\u0628\u0647 \u0645\u0644\u064A\u0627\u0646", "r", "clean" }); else if (junk > 500L << 20) l.Add(new string[] { "\u0639\u0646\u062F\u0643 " + Broom.Size(junk) + " \u0645\u0644\u0641\u0627\u062A \u0645\u0624\u0642\u062A\u0629", "a", "clean" }); if (b.Count > 4) l.Add(new string[] { b.Count + " \u0628\u0631\u0627\u0645\u062C \u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "a", "boot" });
+      List<string> want = new List<string>(new string[] { "gamemode", "dvr", "accel", "sticky" }); if (fit > 0 && fit < 5) want.AddRange(new string[] { "glass", "anim", "back" }); foreach (string id in want) { Tw x = One.Get(id); if (!One.On(x)) l.Add(new string[] { x.Name + ": " + x.Does, "a", "tw:" + id }); }
+      if (l.Count == 1 && pack) l.Add(new string[] { "\u0643\u0644 \u0634\u064A \u0645\u0636\u0628\u0648\u0637", "g", "" }); Later(delegate { advice = l; scanning = false; if (page == PSub && tool == TAuto) Lay(); dirty = true; });
+    }); t.IsBackground = true; t.Start();
+  }
+  void Follow(string to) {
+    if (to.StartsWith("tw:")) { One.Set(One.Get(to.Substring(3)), true); Scan(); } else if (to == "pack") { Quit(); page = PTweak; Speak(); } else if (to == "rate") OpenTool(TScreen); else if (to == "clean") OpenTool(TClean); else if (to == "boot") OpenTool(TBoot);
+  }
+  void Point() {
+    string run = DateTime.Now.Ticks.ToString(); Cover("\u0646\u0633\u0648\u064A \u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639", "\u0627\u0636\u063A\u0637 Yes \u0648\u0627\u0633\u062A\u0646\u0649 \u062F\u0642\u064A\u0642\u0629", true, Look.Amber, null, null, null, null);
+    Thread t = new Thread(delegate() {
+      try { ProcessStartInfo i = new ProcessStartInfo(self, "point " + WindowsIdentity.GetCurrent().User.Value + " " + run); i.UseShellExecute = true; i.Verb = "runas"; i.WindowStyle = ProcessWindowStyle.Hidden; using (Process p = Process.Start(i)) if (p != null) p.WaitForExit(300000); } catch { }
+      Dictionary<string, string> r = Result(run); bool ok = r != null && r.ContainsKey("failed") && r["failed"] == "0"; if (ok) Diary.Add("\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0648\u064A\u0646\u062F\u0648\u0632");
+      Later(delegate { if (ok) Cover("\u062A\u0645! \u0627\u0644\u0646\u0642\u0637\u0629 \u062C\u0627\u0647\u0632\u0629", "\u062A\u0631\u062C\u0639 \u0644\u0647\u0627 \u0645\u0646 System Restore", false, Look.Mint, null, null, null, "\u0631\u062C\u0648\u0639"); else Cover("\u0645\u0627 \u0627\u0646\u0639\u0645\u0644\u062A \u0627\u0644\u0646\u0642\u0637\u0629", "\u064A\u0645\u0643\u0646 \u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0646\u0638\u0627\u0645 \u0645\u0637\u0641\u064A\u0629\u060C \u0623\u0648 \u0633\u0648\u064A\u062A \u0648\u062D\u062F\u0629 \u0627\u0644\u064A\u0648\u0645", false, Look.Coral, null, "\u0627\u0641\u062A\u062D \u062D\u0645\u0627\u064A\u0629 \u0627\u0644\u0646\u0638\u0627\u0645", delegate { Hide(true); Open(Win.Tool("SystemPropertiesProtection.exe")); }, "\u0631\u062C\u0648\u0639"); });
+    }); t.IsBackground = true; t.Start();
+  }
+  static long Hit(string to, out int lost) { long best = -1; lost = 0; for (int i = 0; i < 5; i++) try { using (Ping p = new Ping()) { PingReply r = p.Send(to, 1000); if (r != null && r.Status == IPStatus.Success) best = best < 0 ? r.RoundtripTime : Math.Min(best, r.RoundtripTime); else lost++; } } catch { lost++; } return best; }
+  void Diagnose() {
+    testing = true; hint = "\u0646\u0641\u062D\u0635 \u0646\u062A\u0643..."; Lay(); dirty = true; Thread t = new Thread(delegate() {
+      List<string[]> l = new List<string[]>(); string gate = null; try { foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) if (n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback) foreach (GatewayIPAddressInformation a in n.GetIPProperties().GatewayAddresses) if (a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && a.Address.ToString() != "0.0.0.0") { gate = a.Address.ToString(); if (n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) l.Add(new string[] { "\u0646\u0648\u0639 \u0627\u0644\u0646\u062A", "\u0648\u0627\u064A \u0641\u0627\u064A", "a" }); else l.Add(new string[] { "\u0646\u0648\u0639 \u0627\u0644\u0646\u062A", "\u0633\u0644\u0643", "g" }); break; } } catch { }
+      int lost, far; long near = gate == null ? -1 : Hit(gate, out lost), net = Hit("1.1.1.1", out far); l.Add(new string[] { "\u0627\u0644\u0631\u0627\u0648\u062A\u0631", near < 0 ? "\u0645\u0627 \u064A\u0631\u062F" : near + " ms", near < 0 ? "a" : near > 10 ? "a" : "g" }); l.Add(new string[] { "\u0627\u0644\u0646\u062A", net < 0 ? "\u0645\u0642\u0637\u0648\u0639" : net + " ms" + (far > 0 ? "\u060C \u0636\u0627\u0639 " + far + " \u0645\u0646 5" : ""), net < 0 || far > 1 ? "r" : net > 80 || far > 0 ? "a" : "g" });
+      Stopwatch s = Stopwatch.StartNew(); bool ok = true; try { System.Net.Dns.GetHostEntry("www.roblox.com"); } catch { ok = false; } long dns = s.ElapsedMilliseconds; l.Add(new string[] { "DNS", ok ? dns + " ms" : "\u0645\u0627 \u064A\u0634\u062A\u063A\u0644", !ok ? "r" : dns > 200 ? "a" : "g" });
+      string say = net < 0 && near >= 0 ? "\u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0634\u063A\u0627\u0644 \u0628\u0633 \u0627\u0644\u0646\u062A \u0645\u0642\u0637\u0648\u0639. \u0643\u0644\u0651\u0645 \u0634\u0631\u0643\u0629 \u0627\u0644\u0646\u062A" : net < 0 ? "\u0645\u0627 \u0641\u064A\u0647 \u0646\u062A. \u0634\u064A\u0643 \u0639\u0644\u0649 \u0627\u0644\u0633\u0644\u0643 \u0623\u0648 \u0627\u0644\u0631\u0627\u0648\u062A\u0631" : !ok ? "\u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0645\u0646 DNS. \u062C\u0631\u0651\u0628 \u00AB\u0627\u0645\u0633\u062D DNS\u00BB" : near > 10 ? "\u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A \u0639\u0646\u062F\u0643 \u0628\u0637\u064A\u0621. \u0642\u0631\u0651\u0628 \u0645\u0646 \u0627\u0644\u0631\u0627\u0648\u062A\u0631 \u0623\u0648 \u062D\u0637 \u0633\u0644\u0643" : far > 0 ? "\u0641\u064A\u0647 \u062A\u0642\u0637\u064A\u0639 \u0645\u0646 \u0634\u0631\u0643\u0629 \u0627\u0644\u0646\u062A" : "\u0646\u062A\u0643 \u0633\u0644\u064A\u0645"; Later(delegate { health = l.ToArray(); hint = say; testing = false; if (page == PSub && tool == TNet) Lay(); dirty = true; });
+    }); t.IsBackground = true; t.Start();
+  }
+
+  // ---------------------------------------------------------------- drawing the new pages
+  static Rectangle Of(Rectangle c, int x, int y, int w, int h) { return new Rectangle(c.X + Look.S(x), c.Y + Look.S(y), Look.S(w), Look.S(h)); }
+  static void Done(Graphics g, Rectangle r, string text) { Look.Fill(g, r, 10, Color.FromArgb(255, 28, 92, 62)); Look.Text(g, text, 15, r, Look.Mint, Look.Mid, true); }
+  static void Card(Graphics g, Rectangle r, bool on) { Look.Fill(g, r, 16, Color.FromArgb(215, 22, 24, 34)); Look.Line(g, r, 16, on ? Color.FromArgb(200, Look.Mint) : Color.FromArgb(60, 255, 255, 255), Math.Max(1f, (on ? 2f : 1f) * Look.K)); }
+  static Color Tone(string c) { return c == "g" ? Look.Mint : c == "a" ? Look.Amber : Look.Coral; }
+  void DrawMore(Graphics g, ref string say) {
+    if (tool == TDash) {
+      int[] n = { meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram }; string[] w = { "CPU", "GPU", "RAM" };
+      for (int i = 0; i < 3; i++) { Rectangle r = Look.R(1056 - 336 - i * 348, 168, 336, 138); Card(g, r, false); Color c = n[i] >= 90 ? Look.Coral : n[i] >= 70 ? Look.Amber : Skin.Accent; Look.Text(g, w[i], 24, Of(r, 180, 12, 136, 40), Look.White, Look.End, false); Look.Text(g, n[i] < 0 ? "--" : n[i] + "%", 40, Of(r, 20, 8, 150, 52), c, Look.Start, false); Look.Text(g, facts.Length > i ? facts[i][1] : "", 17, Of(r, 20, 60, 296, 30), Look.Muted, Look.Mid, false); Rectangle b = Of(r, 20, 100, 296, 18); Look.Fill(g, b, 9, Look.Grey); if (n[i] > 3) Look.Fill(g, new Rectangle(b.X, b.Y, b.Width * n[i] / 100, b.Height), 9, c); }
+      Rectangle a = Look.R(546, 318, 510, 300), z = Look.R(24, 318, 510, 300); Card(g, a, false); Card(g, z, false); Look.Text(g, "\u062D\u0627\u0644\u0629 \u0627\u0644\u0646\u0638\u0627\u0645", 24, Of(a, 200, 10, 290, 40), Look.White, Look.End, true); List<string[]> l = new List<string[]>(); for (int i = 3; i < facts.Length; i++) l.Add(new string[] { facts[i][0], facts[i][1] }); l.Add(new string[] { "\u0634\u063A\u0627\u0644 \u0645\u0646", Awake() });
+      for (int i = 0; i < l.Count && i < 4; i++) { Look.Text(g, l[i][0], 20, Of(a, 380, 60 + i * 42, 110, 38), Skin.Accent, Look.End, true); Look.Text(g, l[i][1], 19, Of(a, 16, 60 + i * 42, 356, 38), Look.White, Look.End, l[i][0] == "\u0634\u063A\u0627\u0644 \u0645\u0646"); } Look.Disc(g, Of(a, 472, 246, 18, 18), checkColor); Look.Text(g, check, 20, Of(a, 16, 234, 446, 42), Look.White, Look.End, true);
+      Look.Text(g, "\u0622\u062E\u0631 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A", 24, Of(z, 200, 10, 290, 40), Look.White, Look.End, true); DrawLog(g, z, 60, 5); if (say == "") say = "\u0627\u0644\u0623\u0632\u0631\u0627\u0631 \u062A\u062D\u062A \u062A\u0634\u062A\u063A\u0644 \u0628\u0636\u063A\u0637\u0629 \u0648\u062D\u062F\u0629";
+    }
+    if (tool == TOne) { List<Tw> l = OfGroup(); for (int i = 0; i < 8 && sheetNo * 8 + i < l.Count; i++) { Tw t = l[sheetNo * 8 + i]; Rectangle r = Card(i); bool on = applied[t.Id]; Card(g, r, on); Look.Text(g, t.Name, 24, Of(r, 150, 8, 344, 40), Look.White, Look.End, true); Look.Text(g, t.Does, 18, Of(r, 150, 46, 344, 30), Look.Muted, Look.End, true); if (on) Done(g, Of(r, 410, 78, 84, 23), "\u0645\u0637\u0628\u0651\u0642"); else Look.Text(g, Groups[t.Kind + 1], 15, Of(r, 330, 78, 164, 23), Skin.Accent, Look.End, true); } if (say == "") say = "\u0643\u0644 \u062A\u0648\u064A\u0643 \u0644\u062D\u0627\u0644\u0647\u060C \u0648\u0645\u0627 \u064A\u062D\u062A\u0627\u062C Yes. \u0648\u064A\u0631\u062C\u0639 \u0645\u062A\u0649 \u0645\u0627 \u062A\u0628\u064A"; }
+    if (tool == TProf) {
+      if (prof < 4) { List<string> ids = One.Of(prof); if (prof == 3) { Card(g, Look.R(24, 236, 1032, 340), false); int on = 0; foreach (Tw t in One.All) if (applied[t.Id]) on++; Look.Text(g, on == 0 ? "\u0648\u064A\u0646\u062F\u0648\u0632\u0643 \u0639\u0644\u0649 \u0625\u0639\u062F\u0627\u062F\u0627\u062A\u0647 \u0627\u0644\u0623\u0635\u0644\u064A\u0629" : "\u0639\u0646\u062F\u0643 " + on + " \u062A\u0648\u064A\u0643 \u0645\u0637\u0628\u0651\u0642", 40, Look.R(44, 320, 992, 80), Look.White, Look.Mid, true); Look.Text(g, "\u0647\u0630\u0627 \u064A\u0631\u062C\u0651\u0639\u0647\u0627 \u0643\u0644\u0647\u0627 \u0645\u062B\u0644 \u0645\u0627 \u0643\u0627\u0646\u062A", 26, Look.R(44, 410, 992, 50), Look.Muted, Look.Mid, true); }
+        for (int i = 0; i < ids.Count; i++) { Tw t = One.Get(ids[i]); Rectangle r = Look.R(1056 - 510 - i % 2 * 522, 236 + i / 2 * 88, 510, 80); bool on = applied[t.Id]; Card(g, r, on); Look.Text(g, t.Name, 23, Of(r, 120, 4, 374, 40), Look.White, Look.End, true); Look.Text(g, t.Does, 17, Of(r, 120, 44, 374, 28), Look.Muted, Look.End, true); if (on) Done(g, Of(r, 18, 26, 90, 28), "\u0645\u0637\u0628\u0651\u0642"); } }
+      if (say == "") say = prof == 4 ? "\u0627\u062E\u062A\u0631 \u0627\u0644\u0644\u064A \u062A\u0628\u064A\u0647 \u0628\u0627\u0644\u0623\u062E\u0636\u0631\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0637\u0628\u0651\u0642" : One.ProfileEnglish[prof] + " Profile";
+    }
+    if (tool == TAuto) {
+      if (advice.Count == 0) { ToolIcon(g, 12, Look.R(540, 300, 1, 1).X, Look.S(300), Skin.Accent); Look.Text(g, scanning ? "\u0646\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u0643..." : "\u0646\u0641\u062D\u0635 \u062C\u0647\u0627\u0632\u0643 \u0648\u0646\u0642\u062A\u0631\u062D \u0639\u0644\u064A\u0643", 38, Look.R(24, 370, 1032, 80), Look.White, Look.Mid, true); }
+      for (int i = 0; i < advice.Count && i < 7; i++) { Rectangle r = Look.R(24, 172 + i * 63, 1032, 56); Card(g, r, false); Look.Disc(g, Of(r, 1000, 19, 18, 18), Tone(advice[i][1])); Look.Text(g, advice[i][0], 23, Of(r, 160, 0, 826, 56), Look.White, Look.End, true); } if (say == "") say = "\u0645\u0627 \u064A\u063A\u064A\u0651\u0631 \u0634\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0636\u063A\u0637\u062A";
+    }
+    if (tool == TMods) {
+      List<Mod> l = Shop(); for (int i = 0; i < 6 && sheetNo * 6 + i < l.Count; i++) { Mod m = l[sheetNo * 6 + i]; Rectangle r = ModCard(i), p = Of(r, 8, 8, 320, 94); bool on = m.Url == null && Mods.On(m); string no = Fits(m); Card(g, r, on); Bitmap b; string id = m.Id + p.Width; if (!shots.TryGetValue(id, out b)) { b = new Bitmap(p.Width, p.Height, PixelFormat.Format32bppPArgb); using (Graphics q = Graphics.FromImage(b)) { q.SmoothingMode = SmoothingMode.AntiAlias; Mods.Picture(q, m, new Rectangle(0, 0, p.Width, p.Height)); } shots[id] = b; } g.DrawImage(b, p.X, p.Y, p.Width, p.Height);
+        Look.Text(g, m.Name, 22, Of(r, 12, 104, 312, 36), Look.White, Look.End, true); Look.Text(g, no != "" ? no : m.Does, 16, Of(r, 12, 138, 312, 28), no != "" ? Look.Amber : Look.Muted, Look.End, true); if (on) Done(g, Of(r, 236, 182, 88, 25), "\u0645\u0631\u0643\u0651\u0628"); else if (no == "") Look.Text(g, m.Url != null ? "\u0631\u0633\u0645\u064A" : "\u0645\u062A\u0648\u0627\u0641\u0642", 15, Of(r, 240, 176, 84, 20), Look.Mint, Look.End, true); if (m.Url == null) Look.Text(g, "v" + m.Ver, 15, Of(r, 172, on ? 184 : 196, on ? 60 : 152, 20), Look.Muted, Look.End, false); }
+      if (say == "") say = "\u0627\u0644\u0645\u0648\u062F\u0627\u062A \u0645\u0646 \u0635\u0646\u0639 \u0627\u0644\u0645\u0646\u064A\u0648. \u0648\u0644\u0644\u0623\u0644\u0639\u0627\u0628 \u0635\u0641\u062D\u0627\u062A\u0647\u0627 \u0627\u0644\u0631\u0633\u0645\u064A\u0629\u060C \u0639\u0634\u0627\u0646 \u0645\u0627 \u062A\u062A\u0628\u0646\u062F";
+    }
+    if (tool == TBack) {
+      Look.Text(g, "\u0646\u0633\u062E\u0643 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629", 23, Look.R(548, 252, 508, 40), Look.White, Look.End, true); Look.Text(g, "\u0633\u062C\u0644 \u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A", 23, Look.R(24, 252, 508, 40), Look.White, Look.End, true); string[] l = Vault.List(); for (int i = 0; i < 5 && i < l.Length; i++) { Rectangle r = Look.R(548, 302 + i * 76, 508, 66); Card(g, r, false); Look.Text(g, Vault.Say(l[i]), 23, Of(r, 150, 0, 340, 66), Look.White, Look.End, false); } if (l.Length == 0) { Card(g, Look.R(548, 302, 508, 120), false); Look.Text(g, "\u0645\u0627 \u0639\u0646\u062F\u0643 \u0646\u0633\u062E \u0644\u0644\u062D\u064A\u0646", 24, Look.R(560, 302, 484, 120), Look.Muted, Look.Mid, true); }
+      Rectangle z = Look.R(24, 302, 508, 390); Card(g, z, false); DrawLog(g, z, 12, 9); if (say == "") say = "\u0627\u0644\u0646\u0633\u062E\u0629 \u0641\u064A\u0647\u0627 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0644\u064A \u064A\u063A\u064A\u0651\u0631\u0647\u0627 \u0627\u0644\u0645\u0646\u064A\u0648\u060C \u0648\u0623\u0644\u0639\u0627\u0628\u0643\u060C \u0648\u0627\u0644\u0645\u0646\u064A\u0648";
+    }
+    if (tool == TMouse) {
+      Card(g, Look.R(24, 172, 1032, 126), false); Look.Text(g, "\u0633\u0631\u0639\u0629 \u0627\u0644\u0645\u0627\u0648\u0633", 23, Look.R(600, 178, 436, 40), Look.White, Look.End, true); Card(g, Look.R(24, 310, 1032, 126), false); Look.Text(g, "\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F: \u0643\u0645 \u064A\u0633\u062A\u0646\u0649 \u0642\u0628\u0644 \u0645\u0627 \u064A\u0643\u0631\u0631 \u0627\u0644\u0632\u0631", 23, Look.R(400, 314, 636, 40), Look.White, Look.End, true);
+      string[] t = { "accel", "sticky", "repeat" }; for (int i = 0; i < 3; i++) { Tw x = One.Get(t[i]); bool on = One.On(x); Rectangle r = Look.R(1056 - 336 - i * 348, 446, 336, 246); Card(g, r, on); Look.Text(g, x.Name, 25, Of(r, 12, 22, 312, 44), Look.White, Look.Mid, true); Look.Text(g, x.Does, 19, Of(r, 12, 70, 312, 34), Look.Muted, Look.Mid, true); if (on) Done(g, Of(r, 118, 118, 100, 30), "\u0645\u0637\u0628\u0651\u0642"); } if (say == "") say = "\u0633\u0631\u0639\u0629 10 \u0647\u064A \u0627\u0644\u0639\u0627\u062F\u064A\u0629\u060C \u0648\u0623\u062F\u0642 \u0634\u064A \u0644\u0644\u0625\u064A\u0645";
+    }
+    if (tool == TScreen) { Card(g, Look.R(24, 176, 1032, 156), false); Look.Text(g, "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629", 25, Look.R(600, 186, 436, 44), Look.White, Look.End, true); Card(g, Look.R(24, 350, 1032, 180), false); Look.Text(g, "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", 25, Look.R(600, 362, 436, 44), Look.White, Look.End, true); if (say == "") say = "\u0625\u0630\u0627 \u0645\u0627 \u0637\u0644\u0639\u062A \u0627\u0644\u0635\u0648\u0631\u0629\u060C \u062A\u0631\u062C\u0639 \u0644\u062D\u0627\u0644\u0647\u0627 \u0628\u0639\u062F 15 \u062B\u0627\u0646\u064A\u0629"; }
+    if (tool == TFind) { List<KeyValuePair<string[], Action>> h = Hits(); for (int i = 0; i < h.Count; i++) { Rectangle r = Look.R(24, 172 + i * 66, 1032, 60); Card(g, r, false); Look.Text(g, h[i].Key[0], 24, Of(r, 400, 0, 612, 60), Look.White, Look.End, true); Look.Text(g, h[i].Key[1], 19, Of(r, 180, 0, 200, 60), Skin.Accent, Look.Mid, true); } if (h.Count == 0) Look.Text(g, find == "" ? "\u0627\u0643\u062A\u0628 \u0627\u0633\u0645 \u0644\u0639\u0628\u0629 \u0623\u0648 \u062A\u0648\u064A\u0643 \u0623\u0648 \u0645\u0648\u062F" : "\u0645\u0627 \u0644\u0642\u064A\u062A \u0634\u064A", 30, Look.R(24, 340, 1032, 70), Look.Muted, Look.Mid, true); if (say == "") say = "\u064A\u0628\u062D\u062B \u0641\u064A \u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u0648\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A \u0648\u0627\u0644\u0645\u0648\u062F\u0627\u062A \u0648\u0627\u0644\u0623\u062F\u0648\u0627\u062A"; }
+  }
+  static void DrawLog(Graphics g, Rectangle r, int y, int n) { string[] l = Diary.Read(); for (int i = 0; i < n && i < l.Length; i++) { string[] p = l[i].Split('|'); if (p.Length < 2) continue; Look.Text(g, p[1], 19, Of(r, 126, y + i * 41, 366, 38), Look.White, Look.End, true); Look.Text(g, p[0], 16, Of(r, 14, y + i * 41, 106, 38), Look.Muted, Look.Start, false); } if (l.Length == 0) Look.Text(g, "\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", 22, Of(r, 14, y + 50, 480, 60), Look.Muted, Look.Mid, true); }
 }
 
 public static class App {
@@ -2207,6 +2831,172 @@ public class Overlay : Form {
   }
   public static void Run() {
     bool first; using (Mutex one = new Mutex(true, "GAME_MENU_aim", out first)) { if (first) Application.Run(new Overlay()); }
+  }
+}
+}
+namespace GameAim {
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.IO; using System.Net.NetworkInformation; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
+
+// ------------------------------------------------------------------ the numbers over the game: how busy the PC is, and how many pictures a second
+// It asks Windows, never the game: nothing is put into a game and no game memory is read.
+public class Meter : IDisposable {
+  [StructLayout(LayoutKind.Sequential)] struct Mem { public uint Size, Load; public ulong a, b, c, d, e, f, g; }
+  [StructLayout(LayoutKind.Sequential)] struct Item { public IntPtr Name; public uint State, Gap; public double Value; }
+  [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Mem m);
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhOpenQueryW(string source, IntPtr user, out IntPtr query);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
+  [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr query);
+  [DllImport("pdh.dll")] static extern uint PdhGetFormattedCounterArrayW(IntPtr counter, uint how, ref uint bytes, out uint count, IntPtr items);
+  [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr query);
+  public volatile int Cpu = -1, Gpu = -1, Ram = -1, Ping = -1; long idle, all; IntPtr query, card; volatile bool done; readonly bool ping;
+  public Meter(bool withPing) {
+    ping = withPing; Thread t = new Thread(Work); t.IsBackground = true; t.Start();
+  }
+  void Work() {
+    try { if (PdhOpenQueryW(null, IntPtr.Zero, out query) != 0 || PdhAddEnglishCounterW(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", IntPtr.Zero, out card) != 0) card = IntPtr.Zero; else PdhCollectQueryData(query); } catch { card = IntPtr.Zero; }
+    for (int n = 0; !done; n++) {
+      try { Mem m = new Mem(); m.Size = (uint)Marshal.SizeOf(typeof(Mem)); if (GlobalMemoryStatusEx(ref m)) Ram = (int)m.Load; } catch { }
+      try { long i, k, u; if (GetSystemTimes(out i, out k, out u)) { long a = k + u; if (all > 0 && a > all) Cpu = (int)Math.Max(0, Math.Min(100, 100 - 100.0 * (i - idle) / (a - all) + 0.5)); idle = i; all = a; } } catch { }
+      if (n > 0) try { Gpu = Card(); } catch { Gpu = -1; }
+      if (ping && n % 2 == 0) try { using (Ping p = new Ping()) { PingReply r = p.Send("1.1.1.1", 900); Ping = r != null && r.Status == IPStatus.Success ? (int)r.RoundtripTime : -1; } } catch { Ping = -1; }
+      for (int i = 0; i < 10 && !done; i++) Thread.Sleep(100);
+    }
+    try { if (query != IntPtr.Zero) PdhCloseQuery(query); } catch { }
+  }
+  int Card() {
+    if (card == IntPtr.Zero || PdhCollectQueryData(query) != 0) return -1; uint bytes = 0, count; PdhGetFormattedCounterArrayW(card, 0x200, ref bytes, out count, IntPtr.Zero); if (bytes == 0) return -1;
+    IntPtr b = Marshal.AllocHGlobal((int)bytes);
+    try { if (PdhGetFormattedCounterArrayW(card, 0x200, ref bytes, out count, b) != 0) return -1; double sum = 0; int step = Marshal.SizeOf(typeof(Item)); for (int i = 0; i < count; i++) { Item x = (Item)Marshal.PtrToStructure((IntPtr)(b.ToInt64() + i * step), typeof(Item)); if (x.State <= 1) sum += x.Value; } return (int)Math.Min(100, sum + 0.5); }
+    finally { Marshal.FreeHGlobal(b); }
+  }
+  public void Dispose() { done = true; }
+}
+
+public static class Hud {
+  public const string Title = "GAME MENU HUD"; public const int Said = 0x8000 + 7;
+  public static readonly string Note = Path.Combine(Dot.Dir, "hud.txt"), KeyNote = Path.Combine(Dot.Dir, "keys.txt");
+  static int[] Load(string file, int[] v) { try { string[] p = File.ReadAllText(file).Trim().Split(' '); for (int i = 0; i < v.Length && i < p.Length; i++) { int n; if (int.TryParse(p[i], out n)) v[i] = n; } } catch { } return v; }
+  static void Save(string file, int[] v) { try { Directory.CreateDirectory(Dot.Dir); File.WriteAllText(file, string.Join(" ", Array.ConvertAll<int, string>(v, delegate(int n) { return n.ToString(); }))); } catch { } }
+  // on, which numbers (1 FPS, 2 CPU, 4 GPU, 8 RAM, 16 ping), corner, size, colour
+  public static int[] Read() { int[] v = Load(Note, new int[] { 0, 31, 0, 1, 0 }); v[1] &= 31; v[2] = Math.Max(0, Math.Min(3, v[2])); v[3] = Math.Max(0, Math.Min(2, v[3])); v[4] = Math.Max(0, Math.Min(Dot.Colors.Length - 1, v[4])); return v; }
+  public static void Write(int[] v) { Save(Note, v); }
+  public static int[] ReadKeys() { return Load(KeyNote, new int[] { 0, 0, 0 }); }   // the counter, the aim dot, the menu; 0 = no key
+  public static void WriteKeys(int[] v) { Save(KeyNote, v); }
+  public static bool Wanted() { return Read()[0] == 1 || Array.Exists(ReadKeys(), delegate(int k) { return k != 0; }); }
+  static bool Is(string mutex) { Mutex m; try { if (!Mutex.TryOpenExisting(mutex, out m)) return false; m.Dispose(); return true; } catch (UnauthorizedAccessException) { return true; } catch { return false; } }   // refused = it is there, but belongs to the administrator
+  public static bool Running() { return Is("GAME_MENU_hud"); }
+  // The small box itself, also shown inside the menu.
+  public static Bitmap Draw(int[] v, float u, int[] n) {   // n = fps, cpu, gpu, ram, ping; -1 = not known
+    string[] names = { "FPS", "CPU", "GPU", "RAM", "PING" }, ends = { "", "%", "%", "%", " ms" }; List<int> show = new List<int>(); for (int i = 0; i < 5; i++) if ((v[1] >> i & 1) == 1) show.Add(i); if (show.Count == 0) return null;
+    float px = (v[3] == 0 ? 14 : v[3] == 1 ? 18 : 24) * u, row = px * 1.45f; int w = (int)(px * 8.4f), h = (int)(row * show.Count + px * 0.8f); Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+    using (Graphics g = Graphics.FromImage(b)) using (Font f = new Font("Segoe UI", px, FontStyle.Bold, GraphicsUnit.Pixel)) using (SolidBrush back = new SolidBrush(Color.FromArgb(165, 8, 12, 22))) using (SolidBrush soft = new SolidBrush(Color.FromArgb(255, 200, 210, 230))) using (SolidBrush ink = new SolidBrush(Dot.Colors[v[4]])) using (GraphicsPath p = new GraphicsPath()) using (StringFormat far = new StringFormat()) {
+      g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; float d = px; p.AddArc(0, 0, d, d, 180, 90); p.AddArc(w - 1 - d, 0, d, d, 270, 90); p.AddArc(w - 1 - d, h - 1 - d, d, d, 0, 90); p.AddArc(0, h - 1 - d, d, d, 90, 90); p.CloseFigure(); g.FillPath(back, p); far.Alignment = StringAlignment.Far;
+      for (int k = 0; k < show.Count; k++) { int i = show[k]; float y = px * 0.35f + k * row; g.DrawString(names[i], f, soft, px * 0.4f, y); g.DrawString(n[i] < 0 ? "--" : n[i] + ends[i], f, ink, w - px * 0.4f, y, far); }
+    }
+    return b;
+  }
+  public static void Start(string self, string mode) {   // the counter's own small process, so it stays when the menu closes
+    try {
+      ProcessStartInfo i = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe"),
+        "-NoProfile -Command \"$t=[IO.File]::ReadAllText($env:GM_SELF,[Text.Encoding]::UTF8); $p=$t.Split([string[]]@(('#=='+'PS==#'),('#=='+'CS==#')),[StringSplitOptions]::None); $GmCode=$p[2]; . ([ScriptBlock]::Create($p[1]))\"");
+      i.UseShellExecute = false; i.CreateNoWindow = true; i.EnvironmentVariables["GM_SELF"] = self; i.EnvironmentVariables["GM_MODE"] = mode; Process.Start(i).Dispose();
+    } catch { }
+  }
+  // Counting pictures needs Windows' own event list, and that is only open to an administrator. False = he said no.
+  public static bool StartCount(string self) {
+    if (Is("Global\\GAME_MENU_fps")) return true;
+    try { ProcessStartInfo i = new ProcessStartInfo(self, "fps"); i.UseShellExecute = true; i.Verb = "runas"; i.WindowStyle = ProcessWindowStyle.Hidden; using (Process p = Process.Start(i)) { } return true; } catch { return false; }
+  }
+  public static void Run(string self) { bool first; using (Mutex one = new Mutex(true, "GAME_MENU_hud", out first)) { if (first) Application.Run(new HudForm(self)); } }
+}
+
+public class HudForm : Form {
+  [StructLayout(LayoutKind.Sequential)] struct P2 { public int X, Y; public P2(int x, int y) { X = x; Y = y; } }
+  [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Mix { public byte Op, Flags, Alpha, Format; }
+  [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr screen, ref P2 at, ref P2 size, IntPtr from, ref P2 src, int key, ref Mix m, int how);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint how);
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  readonly string self; readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer(); Meter meter; int fps = -1, heard; string shown = "", held = "";
+  public HudForm(string file) { self = file; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = Hud.Title; Size = new Size(1, 1); beat.Interval = 400; beat.Tick += delegate { Look(); }; beat.Start(); }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x08000000 | 8; return c; } }
+  protected override void OnShown(EventArgs e) { base.OnShown(e); Look(); }
+  protected override void OnFormClosed(FormClosedEventArgs e) { if (meter != null) meter.Dispose(); for (int i = 0; i < 3; i++) UnregisterHotKey(Handle, i + 1); base.OnFormClosed(e); }
+  void Look() {
+    if (!Hud.Wanted()) { Close(); return; } int[] v = Hud.Read(), k = Hud.ReadKeys(); string keys = k[0] + " " + k[1] + " " + k[2];
+    if (keys != held) { held = keys; for (int i = 0; i < 3; i++) { UnregisterHotKey(Handle, i + 1); if (k[i] != 0) RegisterHotKey(Handle, i + 1, (uint)(((k[i] & (int)Keys.Alt) != 0 ? 1 : 0) | ((k[i] & (int)Keys.Control) != 0 ? 2 : 0) | ((k[i] & (int)Keys.Shift) != 0 ? 4 : 0) | 0x4000), (uint)(k[i] & 0xFFFF)); } }
+    if (v[0] == 0) { if (meter != null) { meter.Dispose(); meter = null; } if (shown != "") { shown = ""; Put(new Bitmap(1, 1, PixelFormat.Format32bppPArgb), 0, 0); } return; }
+    if (meter == null) meter = new Meter(true); if (++heard > 8) fps = -1;
+    int[] n = { fps, meter.Cpu, meter.Gpu, meter.Ram, meter.Ping }; Rectangle s = Screen.PrimaryScreen.Bounds; string now = string.Join(" ", Array.ConvertAll<int, string>(v, Convert.ToString)) + "|" + string.Join(" ", Array.ConvertAll<int, string>(n, Convert.ToString)) + s; if (now == shown) return; shown = now;
+    Bitmap b = Hud.Draw(v, Math.Max(1f, s.Height / 1080f), n) ?? new Bitmap(1, 1, PixelFormat.Format32bppPArgb); int gap = 14; Put(b, v[2] % 2 == 0 ? s.X + gap : s.Right - b.Width - gap, v[2] < 2 ? s.Y + gap : s.Bottom - b.Height - gap); SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
+  }
+  void Put(Bitmap b, int x, int y) {
+    using (b) {
+      IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), h = b.GetHbitmap(Color.FromArgb(0)), old = SelectObject(dc, h);
+      P2 at = new P2(x, y), size = new P2(b.Width, b.Height), zero = new P2(0, 0); Mix m = new Mix(); m.Alpha = 255; m.Format = 1; UpdateLayeredWindow(Handle, screen, ref at, ref size, dc, ref zero, 0, ref m, 2);
+      SelectObject(dc, old); DeleteObject(h); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen);
+    }
+  }
+  protected override void WndProc(ref Message m) {
+    if (m.Msg == Hud.Said) { fps = (int)m.LParam.ToInt64(); heard = 0; return; }
+    if (m.Msg == 0x312) {
+      int id = (int)m.WParam.ToInt64();
+      if (id == 1) { int[] v = Hud.Read(); v[0] = 1 - v[0]; Hud.Write(v); Look(); }
+      if (id == 2) { int[] v = Dot.Read(); v[3] = Dot.Running() ? 0 : 1; Dot.Write(v); if (v[3] == 1) Hud.Start(self, "aim"); }
+      if (id == 3) try { ProcessStartInfo i = new ProcessStartInfo(self); i.UseShellExecute = true; i.WindowStyle = ProcessWindowStyle.Minimized; using (Process.Start(i)) { } } catch { }
+      return;
+    }
+    base.WndProc(ref m);
+  }
+}
+
+// Counts how many pictures each program hands to Windows, from Windows' own event list. Runs as administrator, only while the counter is on.
+public static class Count {
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint StartTraceW(out ulong handle, string name, IntPtr about);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint ControlTraceW(ulong handle, string name, IntPtr about, uint what);
+  [DllImport("advapi32.dll")] static extern uint EnableTraceEx2(ulong handle, ref Guid who, uint on, byte level, ulong any, ulong all, uint wait, IntPtr more);
+  [DllImport("advapi32.dll")] static extern ulong OpenTraceW(IntPtr file);
+  [DllImport("advapi32.dll")] static extern uint ProcessTrace(ref ulong handle, uint n, IntPtr from, IntPtr to);
+  [DllImport("advapi32.dll")] static extern uint CloseTrace(ulong handle);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  delegate void Heard(IntPtr record);
+  const string Name = "GAME_MENU_FPS"; static readonly Guid Dxgi = new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9"), D3d9 = new Guid("783ACA0A-790E-4D7F-8451-AA850511C6B9");
+  static readonly Dictionary<uint, List<long>> seen = new Dictionary<uint, List<long>>(); static Heard keep; static long newest;
+  static IntPtr About() { IntPtr p = Marshal.AllocHGlobal(1024); for (int i = 0; i < 1024; i += 8) Marshal.WriteInt64(p, i, 0); Marshal.WriteInt32(p, 0, 1024); Marshal.WriteInt32(p, 40, 2); Marshal.WriteInt32(p, 44, 0x20000); Marshal.WriteInt32(p, 48, 64); Marshal.WriteInt32(p, 52, 8); Marshal.WriteInt32(p, 56, 32); Marshal.WriteInt32(p, 64, 0x100); Marshal.WriteInt32(p, 68, 1); Marshal.WriteInt32(p, 112, 512); Marshal.WriteInt32(p, 116, 120); return p; }
+  static void Got(IntPtr r) {
+    byte[] g = new byte[16]; Marshal.Copy((IntPtr)(r.ToInt64() + 24), g, 0, 16); Guid who = new Guid(g); int id = (ushort)Marshal.ReadInt16(r, 40); if (!(who == Dxgi && (id == 42 || id == 55) || who == D3d9 && id == 1)) return;
+    uint pid = (uint)Marshal.ReadInt32(r, 12); long at = Marshal.ReadInt64(r, 16); Add(pid, at);
+  }
+  public static void Add(uint pid, long at) { lock (seen) { List<long> q; if (!seen.TryGetValue(pid, out q)) seen[pid] = q = new List<long>(); q.Add(at); if (at > newest) newest = at; } }
+  // Pictures a second over the last second that came in; now and the times are in ten-millionths of a second.
+  public static int Rate(uint pid, long now) {
+    lock (seen) {
+      List<long> q; if (!seen.TryGetValue(pid, out q) || q.Count == 0) return -1; long last = 0; foreach (long t in q) last = Math.Max(last, t); if (now - last > 30000000) { seen.Remove(pid); return -1; }
+      q.RemoveAll(delegate(long t) { return t < last - 10000000; }); if (q.Count < 2) return -1; double span = last - q[0]; return span <= 0 ? -1 : (int)Math.Round((q.Count - 1) * 10000000.0 / span);
+    }
+  }
+  public static void Run() {
+    bool first; using (Mutex one = new Mutex(true, "Global\\GAME_MENU_fps", out first)) {
+      if (!first || IntPtr.Size != 8) return; IntPtr about = About(); ControlTraceW(0, Name, about, 1); Marshal.FreeHGlobal(about); about = About(); ulong session; if (StartTraceW(out session, Name, about) != 0) return;
+      ulong open = ulong.MaxValue;
+      try {
+        Guid a = Dxgi, b = D3d9; EnableTraceEx2(session, ref a, 1, 4, 0, 0, 0, IntPtr.Zero); EnableTraceEx2(session, ref b, 1, 4, 0, 0, 0, IntPtr.Zero);
+        IntPtr file = Marshal.AllocHGlobal(448), name = Marshal.StringToHGlobalUni(Name); for (int i = 0; i < 448; i += 8) Marshal.WriteInt64(file, i, 0); keep = Got; Marshal.WriteIntPtr(file, 8, name); Marshal.WriteInt32(file, 28, 0x10000100); Marshal.WriteIntPtr(file, 424, Marshal.GetFunctionPointerForDelegate(keep));
+        open = OpenTraceW(file); if (open == ulong.MaxValue) return; ulong h = open; Thread t = new Thread(delegate() { ProcessTrace(ref h, 1, IntPtr.Zero, IntPtr.Zero); }); t.IsBackground = true; t.Start();
+        for (int gone = 0; gone < 1200; ) { Thread.Sleep(500); IntPtr w = FindWindowW(null, Hud.Title); if (w == IntPtr.Zero) { gone += 60; continue; } if (Hud.Read()[0] == 0) { gone++; continue; } gone = 0; uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); PostMessage(w, Hud.Said, (IntPtr)pid, (IntPtr)Rate(pid, DateTime.UtcNow.ToFileTimeUtc())); }
+      } finally { ControlTraceW(session, null, about, 1); if (open != ulong.MaxValue) CloseTrace(open); }
+    }
   }
 }
 }
