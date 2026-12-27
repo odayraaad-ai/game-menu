@@ -11,6 +11,7 @@ Discord: **8go6**
 - Before a game opens it closes the browser, and with some tweaks other heavy background programs too.
 - Applies Windows tweaks when you press a button. The old values are saved first, and each tweak has an undo button.
 - Shows information about the PC: hardware, drivers, errors, network.
+- Finds TPM and Secure Boot problems and shows how to fix them. It cannot turn them on by itself and does not fake them: that is done by hand in the BIOS.
 - Optional extras, off until you turn them on: an FPS / CPU / GPU / RAM / ping counter, and an aim dot.
 - Sleeps while a game is running, so it uses almost no processor time.
 
@@ -50,6 +51,7 @@ To undo everything: press **Undo** on the tweaks you turned on, then delete the 
 - يسكّر المتصفح قبل اللعبة، ومع بعض التويكات يسكّر برامج ثقيلة ثانية.
 - يطبّق تويكات للويندوز إذا ضغطت، ويحفظ القديم أول، ولكل تويك زر رجوع.
 - يعرض معلومات الجهاز.
+- يلقى مشاكل TPM و Secure Boot ويقولك الحل. ما يشغّلهم بنفسه وما يزوّرهم، لازم من البايوس.
 - فيه عداد ونقطة إيم، طافيين لين تشغّلهم.
 
 **وش ما يسوي**
