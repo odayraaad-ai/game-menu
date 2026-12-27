@@ -36,7 +36,10 @@ Discord: **8go6**
 
 ## Use
 
-Download `GAME_MENU.bat` and open it. The whole program is in that one file, so anyone can read it.
+Download `GAME_MENU.exe` **or** `GAME_MENU.bat` and open it. You need only one; both are the same menu and get the same updates.
+
+- `GAME_MENU.bat`: the whole program in one text file, so anyone can read it.
+- `GAME_MENU.exe`: a small starter with that same `.bat` stored inside it. Its code is in `launcher.cs`. It is not signed, so Windows may show a warning. If you are not sure, use the `.bat`.
 
 To undo everything: press **Undo** on the tweaks you turned on, then delete the file.
 
@@ -65,6 +68,10 @@ To undo everything: press **Undo** on the tweaks you turned on, then delete the 
 - ما فيه ماكرو ولا شي يلعب عنك.
 - ما يطفي الحماية ولا الجدار الناري ولا تحديث ويندوز.
 - ما فيه حسابات ولا كلمات سر.
+
+**كيف تفتحه**
+- نزّل `GAME_MENU.exe` أو `GAME_MENU.bat`، واحد منهم يكفي. نفس المنيو ونفس التحديثات.
+- الـ exe ما عليه توقيع شركة، فممكن ويندوز ينبهك.
 
 **انتبه**
 - في روبلوكس وفورت نايت وروكيت ليق يقدر يغيّر ملف الإعدادات حق اللعبة إذا طلبت، ويرجع.
