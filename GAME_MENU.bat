@@ -673,6 +673,7 @@ function Start-Tweak([string]$Mode) {
 
 # ---------------------------------------------------------------- start
 $AimMark = '#=='+'AIM==#'
+$WallMark = '#=='+'WALL==#'
 if ($env:GM_MODE -eq 'point') {   # a restore point of Windows itself, checked by looking for it afterwards
   $bad = 1
   try {
@@ -685,14 +686,19 @@ if ($env:GM_MODE -eq 'point') {   # a restore point of Windows itself, checked b
   return
 }
 if ($env:GM_MODE -match '^(aim|hud|fps)$') {
-  Add-Type -TypeDefinition $GmCode.Substring($GmCode.IndexOf($AimMark) + $AimMark.Length) -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -IgnoreWarnings
+  $aimOnly = $GmCode.Substring($GmCode.IndexOf($AimMark) + $AimMark.Length); $aimOnly = $aimOnly.Substring(0, $aimOnly.IndexOf($WallMark))
+  Add-Type -TypeDefinition $aimOnly -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -IgnoreWarnings
   if ($env:GM_MODE -eq 'aim') { [GameAim.Overlay]::Run() } elseif ($env:GM_MODE -eq 'hud') { [GameAim.Hud]::Run($env:GM_SELF) } else { [GameAim.Count]::Run() }
   return
+}
+if ($env:GM_MODE -eq 'wall') {
+  Add-Type -TypeDefinition $GmCode.Substring($GmCode.IndexOf($WallMark) + $WallMark.Length) -ReferencedAssemblies 'PresentationCore', 'PresentationFramework', 'WindowsBase', 'System.Xaml', 'System.Drawing', 'System.Windows.Forms' -IgnoreWarnings
+  [GameWall.Live]::Run(); return
 }
 if ($env:GM_MODE -notmatch '^((new|low|mid|top|lap|wlp|ram|cpu)-)?(on|off)$') {
   try {
     $names = [Reflection.Assembly]::LoadWithPartialName('Accessibility').Location   # lets screen readers find the buttons
-    Add-Type -TypeDefinition $GmCode.Replace($AimMark, '') -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing', $names -IgnoreWarnings
+    Add-Type -TypeDefinition $GmCode.Replace($AimMark, '').Replace($WallMark, '') -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing', 'PresentationCore', 'PresentationFramework', 'WindowsBase', 'System.Xaml', $names -IgnoreWarnings
     [GameMenu.App]::Run($env:GM_SELF)
   } catch {
     [void][Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms')
@@ -1481,7 +1487,7 @@ static class Files {
 
 // ------------------------------------------------------------------ updates: the word at the top shows only when a newer menu is out, and only a press installs it
 static class Newer {
-  public const int Version = 20;
+  public const int Version = 21;
   public const string Feed = "https://raw.githubusercontent.com/odayraaad-ai/game-menu/main/";   // the folder on the internet with version.txt ("number sha256") and GAME_MENU.bat. Empty = not connected yet
   static byte[] Get(string name) {
     try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
@@ -2191,7 +2197,7 @@ static class Skin {   // colour, moving lights, see-through and size of the menu
 
 public partial class MenuForm {
   const int Side = 216, PTool = 4, PSub = 5, THud = 0, TCap = 1, TScreen = 2, TMouse = 3, TKeys = 4, TNet = 5, TLook = 6, TBoot = 7, TClean = 8, TQuick = 9, TProfile = 10, TDash = 11, TOne = 12, TProf = 13, TAuto = 14, TMods = 15, TLib = 16, TBack = 17, TFind = 18;
-  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B", "\u0627\u0644\u0645\u0631\u0643\u0632", "", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F", "\u0623\u0635\u062D\u0627\u0628\u064A", "\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A" },
+  static readonly string[] ToolNames = { "\u0627\u0644\u0639\u062F\u0627\u062F", "\u062D\u062F \u0627\u0644\u0641\u0631\u064A\u0645\u0627\u062A", "\u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0627\u062E\u062A\u0635\u0627\u0631\u0627\u062A", "\u0627\u0644\u0646\u062A", "\u0634\u0643\u0644 \u0627\u0644\u0645\u0646\u064A\u0648", "\u0628\u0631\u0627\u0645\u062C \u0627\u0644\u0628\u062F\u0627\u064A\u0629", "\u0627\u0644\u062A\u0646\u0638\u064A\u0641", "\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0628\u0631\u0648\u0641\u0627\u064A\u0644", "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644", "\u0628\u062D\u062B", "\u0627\u0644\u0645\u0631\u0643\u0632", "", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0645\u0648\u062F", "\u0623\u0635\u062D\u0627\u0628\u064A", "\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A", "\u0646\u0641\u064A\u062F\u064A\u0627" },
     ToolDoes = { "FPS \u0648\u0627\u0644\u0645\u0639\u0627\u0644\u062C \u0648\u0627\u0644\u0643\u0631\u062A", "\u062B\u0628\u0651\u062A \u0633\u0631\u0639\u0629 \u0627\u0644\u0644\u0639\u0628\u0629", "\u0633\u0631\u0639\u0629 \u0627\u0644\u0634\u0627\u0634\u0629 Hz", "\u0627\u0644\u0633\u0631\u0639\u0629 \u0648\u0627\u0644\u062A\u0633\u0627\u0631\u0639", "\u0623\u0632\u0631\u0627\u0631 \u0645\u0646 \u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F", "\u0627\u0644\u0628\u0646\u0642 \u0648\u0641\u062D\u0635 \u0627\u0644\u0646\u062A", "\u0623\u0644\u0648\u0627\u0646 \u0648 RGB \u0648\u062D\u062C\u0645", "\u062A\u0641\u062A\u062D \u0645\u0639 \u0627\u0644\u0648\u064A\u0646\u062F\u0648\u0632", "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0624\u0642\u062A\u0629", "\u0635\u0648\u062A\u060C \u0646\u062A\u060C \u0637\u0627\u0642\u0629" };
   static readonly int[] DoorIcon = { 0, 1, 6, 10, 4, 5, 3, 7, 8, 9 };
   static readonly Color[] ToolColors = { Color.FromArgb(0x6F, 0xE0, 0xA8), Color.FromArgb(0xFF, 0xC9, 0x4D), Color.FromArgb(0x5B, 0xB8, 0xF5), Color.FromArgb(0xE0, 0x7B, 0xE8), Color.FromArgb(0xFF, 0x9A, 0x5C), Color.FromArgb(0x5F, 0xD9, 0xE8), Color.FromArgb(0xB4, 0xA6, 0xFF), Color.FromArgb(0xFF, 0x7A, 0x59), Color.FromArgb(0x9F, 0xE0, 0x6F), Color.FromArgb(0xC2, 0xCE, 0xE8) };
@@ -2461,7 +2467,12 @@ static class One {
     T("pcicon", 4, "\u062C\u0647\u0627\u0632\u064A \u0639\u0644\u0649 \u0633\u0637\u062D \u0627\u0644\u0645\u0643\u062A\u0628", "\u0623\u064A\u0642\u0648\u0646\u0629 This PC", CV + "Explorer\\HideDesktopIcons\\NewStartPanel|{20D04FE0-3AEA-1069-A2D8-08002B30309D}|d|0|1"), T("wallq", 4, "\u062E\u0644\u0641\u064A\u0629 \u0623\u0648\u0636\u062D", "\u0628\u062F\u0648\u0646 \u0636\u063A\u0637 \u0644\u0644\u0635\u0648\u0631\u0629", "Control Panel\\Desktop|JPEGImportQuality|d|100|-"),
     T("clip", 5, "\u062D\u0627\u0641\u0638\u0629 \u0627\u0644\u0646\u0633\u062E", "\u0632\u0631 \u0648\u064A\u0646\u062F\u0648\u0632 \u0645\u0639 V", "Software\\Microsoft\\Clipboard|EnableClipboardHistory|d|1|0"),
     T("usbp", 6, "USB \u0645\u0627 \u064A\u0646\u0627\u0645", "\u0627\u0644\u0645\u0627\u0648\u0633 \u0648\u0627\u0644\u0643\u064A\u0628\u0648\u0631\u062F \u0645\u0627 \u064A\u0641\u0635\u0644\u0648\u0646", "@2a737441-1930-4402-8d77-b2bebba308a3|48e6b7a6-50f5-4782-a5d4-53bb8f07e226|p|0|1"), T("pcie", 6, "\u0641\u062A\u062D\u0629 \u0627\u0644\u0643\u0631\u062A \u0628\u0643\u0627\u0645\u0644 \u0642\u0648\u062A\u0647\u0627", "PCIe \u0628\u062F\u0648\u0646 \u062A\u0648\u0641\u064A\u0631 \u0637\u0627\u0642\u0629", "@501a4d13-42af-4429-9fd1-a8218c268e20|ee12f906-d277-404b-b6da-e5fa1a576df5|p|0|1"),
-    T("hdd", 6, "\u0627\u0644\u0642\u0631\u0635 \u0645\u0627 \u064A\u0646\u0627\u0645", "\u0628\u062F\u0648\u0646 \u062A\u0639\u0644\u064A\u0642\u0629 \u0644\u0645\u0627 \u064A\u0635\u062D\u0649", "@0012ee47-9041-4b5d-9b77-535fba8b1442|6738e2c4-e8a5-4a42-b16a-e040e769756e|p|0|1200"), T("wifi", 6, "\u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A \u0628\u0643\u0627\u0645\u0644 \u0642\u0648\u062A\u0647", "\u0625\u0630\u0627 \u062A\u0644\u0639\u0628 \u0628\u062F\u0648\u0646 \u0633\u0644\u0643", "@19cbb8fa-5279-450e-9fac-8a3d5fedd0c1|12bbebe6-58d6-4636-95bb-3217ef867c1a|p|0|1"), T("cool", 6, "\u0627\u0644\u0645\u0631\u0648\u062D\u0629 \u0642\u0628\u0644 \u0627\u0644\u0633\u0631\u0639\u0629", "\u064A\u0628\u0631\u0651\u062F \u0642\u0628\u0644 \u0645\u0627 \u064A\u0628\u0637\u0651\u0626 \u0627\u0644\u0645\u0639\u0627\u0644\u062C", "@54533251-82be-4824-96c1-47b60b740d00|94d3a615-a899-4ac5-ae2b-e4d8f634367f|p|1|0") };
+    T("hdd", 6, "\u0627\u0644\u0642\u0631\u0635 \u0645\u0627 \u064A\u0646\u0627\u0645", "\u0628\u062F\u0648\u0646 \u062A\u0639\u0644\u064A\u0642\u0629 \u0644\u0645\u0627 \u064A\u0635\u062D\u0649", "@0012ee47-9041-4b5d-9b77-535fba8b1442|6738e2c4-e8a5-4a42-b16a-e040e769756e|p|0|1200"), T("wifi", 6, "\u0627\u0644\u0648\u0627\u064A \u0641\u0627\u064A \u0628\u0643\u0627\u0645\u0644 \u0642\u0648\u062A\u0647", "\u0625\u0630\u0627 \u062A\u0644\u0639\u0628 \u0628\u062F\u0648\u0646 \u0633\u0644\u0643", "@19cbb8fa-5279-450e-9fac-8a3d5fedd0c1|12bbebe6-58d6-4636-95bb-3217ef867c1a|p|0|1"), T("cool", 6, "\u0627\u0644\u0645\u0631\u0648\u062D\u0629 \u0642\u0628\u0644 \u0627\u0644\u0633\u0631\u0639\u0629", "\u064A\u0628\u0631\u0651\u062F \u0642\u0628\u0644 \u0645\u0627 \u064A\u0628\u0637\u0651\u0626 \u0627\u0644\u0645\u0639\u0627\u0644\u062C", "@54533251-82be-4824-96c1-47b60b740d00|94d3a615-a899-4ac5-ae2b-e4d8f634367f|p|1|0"),
+    T("trails", 2, "\u0648\u0642\u0651\u0641 \u0623\u062B\u0631 \u0627\u0644\u0645\u0627\u0648\u0633", "\u0645\u0624\u0634\u0631 \u0623\u0646\u0638\u0641", "Control Panel\\Mouse|MouseTrails|s|0|-"),
+    T("endtask", 1, "\u064A\u0642\u0641\u0644 \u0627\u0644\u0645\u0639\u0644\u0651\u0642 \u0623\u0633\u0631\u0639", "\u0639\u0646\u062F \u0627\u0644\u0625\u0637\u0641\u0627\u0621", "Control Panel\\Desktop|AutoEndTasks|s|1|0"),
+    T("trackdocs", 3, "\u0628\u062F\u0648\u0646 \u0645\u0644\u0641\u0627\u062A\u0643 \u0627\u0644\u0623\u062E\u064A\u0631\u0629 \u0641\u064A \u0633\u062A\u0627\u0631\u062A", "\u062E\u0635\u0648\u0635\u064A\u0629", Adv + "|Start_TrackDocs|d|0|1"),
+    T("news", 4, "\u0648\u0642\u0651\u0641 \u0627\u0644\u0623\u062E\u0628\u0627\u0631 \u0641\u064A \u0627\u0644\u0634\u0631\u064A\u0637", "\u0634\u0631\u064A\u0637 \u0627\u0644\u0645\u0647\u0627\u0645 \u0623\u0646\u0638\u0641", "Software\\Microsoft\\Windows\\CurrentVersion\\Feeds|ShellFeedsTaskbarViewMode|d|2|0"),
+    T("lowdisk", 3, "\u0628\u062F\u0648\u0646 \u062A\u0646\u0628\u064A\u0647 \u0627\u0644\u0642\u0631\u0635 \u0645\u0645\u062A\u0644\u0626", "\u0645\u0627 \u064A\u0642\u0627\u0637\u0639\u0643 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer|NoLowDiskSpaceChecks|d|1|-") };
   public static readonly string[] ProfileNames = { "\u0623\u0644\u0639\u0627\u0628", "\u0633\u0631\u0639\u0629", "\u062E\u0635\u0648\u0635\u064A\u0629", "\u0648\u064A\u0646\u062F\u0648\u0632 \u0627\u0644\u0623\u0635\u0644\u064A", "\u0639\u0644\u0649 \u0643\u064A\u0641\u0643" }, ProfileEnglish = { "Gaming", "Performance", "Privacy", "Default", "Custom" };
   static readonly string[] Picks = { "gamemode dvr nexus accel sticky", "gamemode dvr anim glass menus back repeat", "adid tips silent tailor track typing", "" };
   static readonly string Own = Path.Combine(Badge.Dir, "custom.txt");
@@ -2618,7 +2629,7 @@ static class Mods {
 
 public partial class MenuForm {
   // ---------------------------------------------------------------- the list on the left
-  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0631\u0643\u0632", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0623\u0635\u062D\u0627\u0628\u064A", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TCenter, 100 + TScan, 100 + TMods, 100 + TPic, PAim, PTool, 100 + TPals, 900, 100 + TLab, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 19, 24, 13, 23, 17, 9, 22, 20, 21, 11 };
+  static readonly string[] SideNames = { "\u0644\u0648\u062D\u0629 \u0627\u0644\u062C\u0647\u0627\u0632", "\u0627\u0644\u0623\u0644\u0639\u0627\u0628", "\u0623\u0644\u0639\u0627\u0628\u064A", "\u0627\u0644\u062A\u0648\u064A\u0643\u0627\u062A", "\u062A\u0648\u064A\u0643 \u062A\u0648\u064A\u0643", "\u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A", "\u0627\u0644\u0641\u062D\u0635 \u0627\u0644\u0630\u0643\u064A", "\u0627\u0644\u0645\u0631\u0643\u0632", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A", "\u0627\u0644\u0645\u0648\u062F\u0627\u062A", "\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "\u0646\u0641\u064A\u062F\u064A\u0627", "\u0627\u0644\u0625\u064A\u0645", "\u0627\u0644\u0623\u062F\u0648\u0627\u062A", "\u0623\u0635\u062D\u0627\u0628\u064A", "\u0627\u0644\u0625\u0646\u062C\u0627\u0632\u0627\u062A", "\u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A", "\u0627\u0644\u0631\u062C\u0648\u0639 \u0648\u0627\u0644\u0633\u062C\u0644" }; static readonly int[] SideTo = { 100 + TDash, PHome, 100 + TLib, PTweak, 100 + TOne, 100 + TProf, 100 + TAuto, 100 + TCenter, 100 + TScan, 100 + TMods, 100 + TPic, 100 + TNv, PAim, PTool, 100 + TPals, 900, 100 + TLab, 100 + TBack }, SideIcon = { 6, 16, 2, 15, 18, 14, 12, 19, 24, 13, 23, 6, 17, 9, 22, 20, 21, 11 };
   int group, prof, onlyFor; string find = ""; List<string> custom; List<string[]> advice = new List<string[]>(); bool scanning, testing; string[][] health; Dictionary<string, bool> applied = new Dictionary<string, bool>(); readonly Dictionary<string, Bitmap> shots = new Dictionary<string, Bitmap>();
   void BuildSide() {
     for (int i = 0; i < SideNames.Length; i++) { int n = i; Btn b = Make(top, SideNames[i], Look.Grey, Look.White, 21, -Side + 12, 108 + i * 37, Side - 24, 34, delegate { if (SideTo[n] == 900) OpenFeat(Centre.Get("award")); else if (SideTo[n] >= 100) { if (SideTo[n] - 100 == TMods) onlyFor = 0; OpenTool(SideTo[n] - 100); } else { Quit(); page = SideTo[n]; Speak(); } }); b.Name = "Side " + (i + 1); b.Art = DrawSide; }
@@ -2693,7 +2704,7 @@ public partial class MenuForm {
       List<int> r = Win.Rates(); int n = Math.Max(1, Math.Min(7, r.Count)), w = (1000 - (n - 1) * 10) / n; for (int i = 0; i < r.Count && i < 7; i++) { int hz = r[i]; Chip(hz + " Hz", 24, 1036 - w - i * (w + 10), 240, w, 72, rate == hz, delegate { if (hz == rate) return; faster = hz; TryRate(delegate { Hide(true); OpenTool(TScreen); }); }).Name = "Rate " + hz; }
       string[] s = { "\u0627\u0644\u062F\u0642\u0629 \u0648\u0627\u0644\u062D\u062C\u0645", "\u0643\u0631\u062A \u0627\u0644\u0634\u0627\u0634\u0629", "\u0627\u0644\u0625\u0636\u0627\u0621\u0629 \u0627\u0644\u0644\u064A\u0644\u064A\u0629" }, u = { "display", "display-advancedgraphics", "nightlight" }; for (int i = 0; i < 3; i++) { string to = "ms-settings:" + u[i]; Make(sub, s[i], Look.Grey, Look.White, 25, 1036 - 326 - i * 337, 420, 326, 90, delegate { Open(to); }).Name = "Page " + u[i]; }
     }
-    LayCentre(); LayPals(); LayPic(); LayScan();
+    LayCentre(); LayPals(); LayPic(); LayScan(); LayNv();
     if (tool == TFind) { List<KeyValuePair<string[], Action>> h = Hits(); for (int i = 0; i < h.Count; i++) { Action go = h[i].Value; Make(sub, "\u0627\u0641\u062A\u062D", Skin.Accent, Look.Ink, 22, 38, 172 + i * 66 + 7, 130, 46, delegate { find = ""; go(); }).Name = "Hit " + (i + 1); } if (find != "") Make(sub, "\u0627\u0645\u0633\u062D", Look.Grey, Look.White, 21, 24, 104, 130, 52, delegate { find = ""; Lay(); dirty = true; }).Name = "Clear search"; }
   }
   void UseProfile() {
@@ -2738,7 +2749,7 @@ public partial class MenuForm {
   static void Card(Graphics g, Rectangle r, bool on) { Look.Fill(g, r, 16, Color.FromArgb(215, 22, 24, 34)); Look.Line(g, r, 16, on ? Color.FromArgb(200, Look.Mint) : Color.FromArgb(60, 255, 255, 255), Math.Max(1f, (on ? 2f : 1f) * Look.K)); }
   static Color Tone(string c) { return c == "g" ? Look.Mint : c == "a" ? Look.Amber : Look.Coral; }
   void DrawMore(Graphics g, ref string say) {
-    DrawCentre(g, ref say); DrawPals(g, ref say); DrawPic(g, ref say); DrawScan(g, ref say);
+    DrawCentre(g, ref say); DrawPals(g, ref say); DrawPic(g, ref say); DrawScan(g, ref say); DrawNv(g, ref say);
     if (tool == TDash) {
       int[] n = { meter == null ? -1 : meter.Cpu, meter == null ? -1 : meter.Gpu, meter == null ? -1 : meter.Ram }; string[] w = { "CPU", "GPU", "RAM" };
       for (int i = 0; i < 3; i++) { Rectangle r = Look.R(1056 - 336 - i * 348, 168, 336, 138); Card(g, r, false); Color c = n[i] >= 90 ? Look.Coral : n[i] >= 70 ? Look.Amber : Skin.Accent; Look.Text(g, w[i], 24, Of(r, 180, 12, 136, 40), Look.White, Look.End, false); Look.Text(g, n[i] < 0 ? "--" : n[i] + "%", 40, Of(r, 20, 8, 150, 52), c, Look.Start, false); Look.Text(g, facts.Length > i ? facts[i][1] : "", 17, Of(r, 20, 60, 296, 30), Look.Muted, Look.Mid, false); Rectangle b = Of(r, 20, 100, 296, 18); Look.Fill(g, b, 9, Look.Grey); if (n[i] > 3) Look.Fill(g, new Rectangle(b.X, b.Y, b.Width * n[i] / 100, b.Height), 9, c); }
@@ -2850,7 +2861,7 @@ static partial class Centre {
   static List<string[]> Doors(params string[] s) { List<string[]> l = new List<string[]>(); for (int i = 0; i < s.Length; i += 2) l.Add(new string[] { s[i], "", "w", (s[i + 1].Contains(":") ? "url:" : "exe:") + s[i + 1] }); return l; }
   public static int Build() { int b; int.TryParse(MenuForm.Reg("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuildNumber"), out b); return b; }
   static List<string[]> Matrix() { List<string[]> l = new List<string[]>(); bool eleven = Build() >= 22000; foreach (Tw t in One.All) { bool ten = t.Id == "back" || t.Id == "small"; bool fits = !(eleven && ten); l.Add(new string[] { t.Name, (ten ? "Windows 10" : "Windows 10 + 11") + (fits ? "   \u0645\u062A\u0648\u0627\u0641\u0642" : "   \u0645\u0648 \u0644\u062C\u0647\u0627\u0632\u0643") + "   \u064A\u0631\u062C\u0639", fits ? "g" : "a", "" }); } l.Insert(0, new string[] { "\u062C\u0647\u0627\u0632\u0643", eleven ? "Windows 11" : "Windows 10", "g", "" }); return l; }
-  static List<string[]> Changes() { return L("\u0646\u0633\u062E\u0629 20", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A", "g", "", "\u0646\u0633\u062E\u0629 19", "30 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645\u060C \u064814 \u0634\u0643\u0644 \u0645\u0627\u0648\u0633\u060C \u0648\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "w", "", "\u0646\u0633\u062E\u0629 18", "\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0644\u0648\u062D\u0629 \u0627\u0644\u0623\u0645\u060C \u0648\u062D\u0644 \u0645\u0634\u0627\u0643\u0644 TPM\u060C \u064819 \u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F", "w", "", "\u0646\u0633\u062E\u0629 17", "\u0623\u0635\u062D\u0627\u0628\u064A \u0648\u0627\u0644\u0646\u0642\u0627\u0637\u060C \u0648\u0631\u0648\u0628 \u0631\u0627\u0646 \u0628\u062F\u0648\u0646 \u0644\u0627\u0642 \u0627\u0644\u0645\u0646\u064A\u0648", "w", "", "\u0646\u0633\u062E\u0629 16", "\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "w", "", "\u0646\u0633\u062E\u0629 13", "\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "w", "", "\u0646\u0633\u062E\u0629 12", "18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "w", "", "\u0646\u0633\u062E\u0629 11", "\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "w", "", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "w", ""); }
+  static List<string[]> Changes() { return L("\u0646\u0633\u062E\u0629 21", "\u062E\u0644\u0641\u064A\u0629 \u0641\u064A\u062F\u064A\u0648 \u062D\u064A\u0629\u060C \u06485 \u062A\u0648\u064A\u0643\u0627\u062A", "g", "", "\u0646\u0633\u062E\u0629 20", "\u0643\u0634\u0641 \u0627\u0644\u0641\u0627\u064A\u0631\u0648\u0633\u0627\u062A", "w", "", "\u0646\u0633\u062E\u0629 19", "30 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645\u060C \u064814 \u0634\u0643\u0644 \u0645\u0627\u0648\u0633\u060C \u0648\u0635\u0648\u0631\u0629 \u0645\u0646 \u0631\u0627\u0628\u0637", "w", "", "\u0646\u0633\u062E\u0629 18", "\u062A\u0648\u064A\u0643\u0627\u062A \u0627\u0644\u0644\u0648\u062D\u0629 \u0627\u0644\u0623\u0645\u060C \u0648\u062D\u0644 \u0645\u0634\u0627\u0643\u0644 TPM\u060C \u064819 \u062A\u0648\u064A\u0643 \u062C\u062F\u064A\u062F", "w", "", "\u0646\u0633\u062E\u0629 17", "\u0623\u0635\u062D\u0627\u0628\u064A \u0648\u0627\u0644\u0646\u0642\u0627\u0637\u060C \u0648\u0631\u0648\u0628 \u0631\u0627\u0646 \u0628\u062F\u0648\u0646 \u0644\u0627\u0642 \u0627\u0644\u0645\u0646\u064A\u0648", "w", "", "\u0646\u0633\u062E\u0629 16", "\u0627\u0644\u0645\u0631\u0643\u0632\u060C \u0627\u0644\u0645\u062E\u062A\u0628\u0631 \u0627\u0644\u0633\u0631\u064A\u060C \u0627\u0644\u062A\u0631\u062C\u0645\u0629\u060C \u0627\u0644\u0645\u0646\u064A\u0648 \u0645\u0627 \u064A\u0646\u0637\u0641\u064A \u0645\u0639 \u0627\u0644\u0644\u0639\u0628\u0629", "w", "", "\u0646\u0633\u062E\u0629 13", "\u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u0646\u0628\u064A\u0629\u060C \u0627\u0644\u0628\u0631\u0648\u0641\u0627\u064A\u0644\u0627\u062A\u060C \u0627\u0644\u0645\u0648\u062F\u0627\u062A\u060C \u0627\u0644\u0639\u062F\u0627\u062F", "w", "", "\u0646\u0633\u062E\u0629 12", "18 \u0646\u0642\u0637\u0629 \u0625\u064A\u0645 \u0648\u062A\u0648\u064A\u0643\u0627\u062A \u0644\u0644\u0623\u062C\u0647\u0632\u0629", "w", "", "\u0646\u0633\u062E\u0629 11", "\u0632\u0631 \u0627\u0644\u062A\u062D\u062F\u064A\u062B", "w", "", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u062A\u062C\u0631\u064A\u0628\u064A\u0629", "\u062A\u0646\u0632\u0644 \u0645\u0646 \u0632\u0631 \u062A\u062D\u062F\u064A\u062B \u062A\u062D\u062A\u060C \u0628\u0639\u062F \u0645\u0627 \u0646\u062C\u0631\u0628\u0647\u0627", "w", ""); }
   static List<string[]> Log() { List<string[]> l = new List<string[]>(); foreach (string s in Diary.Read()) { string[] p = s.Split('|'); if (p.Length > 1) l.Add(new string[] { p[1], p[0], "w", "" }); } return l.Count == 0 ? L("\u0645\u0627 \u062A\u063A\u064A\u0651\u0631 \u0634\u064A \u0644\u0644\u062D\u064A\u0646", "", "w", "") : l; }
   public static List<string[]> Awards() {
     string log = string.Join("\n", Diary.Read()); int n = Diary.Read().Length, played = 0; try { played = File.ReadAllLines(Played).Length; } catch { } bool key = Array.Exists(GameAim.Hud.ReadKeys(), delegate(int k) { return k != 0; });
@@ -3025,7 +3036,7 @@ static class Pals {
 }
 
 public partial class MenuForm {
-  const int TPals = 23; string typed; bool must, gate, gated, asleep, hudWas;
+  const int TPals = 23; string typed; bool must, gate, gated, asleep, hudWas, wallWas;
   void LayPals() {
     if (tool != TPals) return; string me = Pals.Name(); bool write = typed != null;
     if (write) { Btn s = Make(sub, "\u0627\u062D\u0641\u0638", Skin.Accent, Look.Ink, 24, 40, 190, 150, 62, delegate { string n = Pals.Clean(typed); if (n.Length < 2) hint = "\u0627\u0643\u062A\u0628 \u062D\u0631\u0641\u064A\u0646 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644"; else { Pals.Name(n); typed = null; hint = "\u0635\u0627\u0631 \u064A\u0648\u0632\u0631\u0643 " + n; } Lay(); dirty = true; }); s.Name = "Save name"; }
@@ -3059,11 +3070,12 @@ public partial class MenuForm {
   [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
   void Rest(Game g) {
+    if (GameWall.Live.Running()) { wallWas = true; GameWall.Live.Off(); }
     cover = false; quiet = false; WindowState = FormWindowState.Minimized; asleep = true; film.Stop(); Quit(); page = PHome; foreach (Bitmap b in shots.Values) b.Dispose(); shots.Clear(); Pics.Drop(); Look.Forget(); Speak();
     try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = ProcessPriorityClass.Idle; } catch { } GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); try { SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); } catch { } Session(g);
   }
   protected override void OnResize(EventArgs e) {
-    base.OnResize(e); if (!asleep || WindowState == FormWindowState.Minimized) return; asleep = false; try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = ProcessPriorityClass.Normal; } catch { } last = clock.Elapsed.TotalSeconds; dirty = true; film.Start();
+    base.OnResize(e); if (!asleep || WindowState == FormWindowState.Minimized) return; asleep = false; if (wallWas) { wallWas = false; GameWall.Live.On(); if (!GameWall.Live.Running()) GameAim.Hud.Start(self, "wall"); } try { using (Process p = Process.GetCurrentProcess()) p.PriorityClass = ProcessPriorityClass.Normal; } catch { } last = clock.Elapsed.TotalSeconds; dirty = true; film.Start();
   }
   // Something drawn over the game all the time costs pictures, so for ROB RUN both go away unless he chose otherwise in its profile.
   void Bare(int[] v) {
@@ -3120,12 +3132,27 @@ static class Pics {
 }
 
 public partial class MenuForm {
-  const int TPic = 24; bool fetching, whole; int fetch; string mineFile;
+  const int TPic = 24; bool fetching, whole, vid; int fetch; string mineFile;
   void Fetch(string link, byte[] ready) {
     Pics.Link = link; Pics.Drop(); mineFile = null; fetching = true; int me = ++fetch; hint = "\u0644\u062D\u0638\u0629..."; Lay(); dirty = true;
     Thread t = new Thread(delegate() {
       Bitmap b = null; string bad = ""; try { b = Pics.Read(ready ?? Pics.Get(link, false)); } catch (ApplicationException x) { bad = x.Message; } catch (System.Net.WebException) { bad = "\u0645\u0627 \u0641\u062A\u062D \u0627\u0644\u0631\u0627\u0628\u0637. \u062A\u0623\u0643\u062F \u0645\u0646\u0647 \u0648\u0645\u0646 \u0627\u0644\u0646\u062A"; } catch { bad = "\u0645\u0627 \u0636\u0628\u0637. \u062C\u0631\u0651\u0628 \u0631\u0627\u0628\u0637 \u062B\u0627\u0646\u064A"; }
       Later(delegate { if (me != fetch) { if (b != null) b.Dispose(); return; } fetching = false; Pics.Drop(); Pics.Now = b; hint = b == null ? bad : "\u0648\u0635\u0644\u062A \u0627\u0644\u0635\u0648\u0631\u0629. \u0627\u062E\u062A\u0631 \u0648\u0634 \u062A\u0633\u0648\u064A \u0641\u064A\u0647\u0627"; if (page == PSub && tool == TPic) Lay(); dirty = true; });
+    }); t.IsBackground = true; t.Start();
+  }
+  void SetWall(string path) { GameWall.Live.Keep(path); GameWall.Live.On(); if (!GameWall.Live.Running()) GameAim.Hud.Start(self, "wall"); hint = "\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0635\u0627\u0631 \u062E\u0644\u0641\u064A\u062A\u0643. \u0644\u0648 \u0645\u0627 \u0628\u0627\u0646\u060C \u0627\u0646\u062A\u0638\u0631 \u0644\u062D\u0638\u0629"; Lay(); dirty = true; }
+  void GetVideo(string link) {   // bring the video to the menu's folder, then play it
+    fetching = true; int me = ++fetch; hint = "\u064A\u0646\u0632\u0651\u0644 \u0627\u0644\u0641\u064A\u062F\u064A\u0648\u060C \u0644\u062D\u0638\u0629..."; Lay(); dirty = true;
+    Thread t = new Thread(delegate() {
+      string f = Path.Combine(GameAim.Dot.Dir, "wall.mp4"), bad = "";
+      try { Uri u; if (!Uri.TryCreate(link, UriKind.Absolute, out u) || u.Scheme != "http" && u.Scheme != "https") throw new ApplicationException("\u0647\u0630\u0627 \u0645\u0648 \u0631\u0627\u0628\u0637. \u0644\u0627\u0632\u0645 \u064A\u0628\u062F\u0623 \u0628\u0640 https");
+        try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
+        System.Net.HttpWebRequest q = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(u); q.Timeout = 20000; q.ReadWriteTimeout = 30000; q.UserAgent = "Mozilla/5.0 GAME-MENU"; q.AllowAutoRedirect = true;
+        Directory.CreateDirectory(GameAim.Dot.Dir);
+        using (System.Net.WebResponse r = q.GetResponse()) { string ct = r.ContentType ?? ""; if (ct.StartsWith("text/") || ct.Contains("html")) throw new ApplicationException("\u0647\u0630\u0627 \u0631\u0627\u0628\u0637 \u0635\u0641\u062D\u0629\u060C \u0645\u0648 \u0641\u064A\u062F\u064A\u0648");
+          using (Stream i = r.GetResponseStream()) using (FileStream o = new FileStream(f, FileMode.Create, FileAccess.Write)) { byte[] b = new byte[1 << 20]; long got = 0; int n; while ((n = i.Read(b, 0, b.Length)) > 0) { o.Write(b, 0, n); got += n; if (got > 800L << 20) throw new ApplicationException("\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0643\u0628\u064A\u0631 \u0643\u062B\u064A\u0631. \u062E\u0644\u0647 \u0623\u0642\u0644 \u0645\u0646 800 \u0645\u064A\u062C\u0627"); } } }
+      } catch (ApplicationException x) { bad = x.Message; } catch (System.Net.WebException) { bad = "\u0645\u0627 \u0641\u062A\u062D \u0627\u0644\u0631\u0627\u0628\u0637. \u062A\u0623\u0643\u062F \u0645\u0646\u0647 \u0648\u0645\u0646 \u0627\u0644\u0646\u062A"; } catch { bad = "\u0645\u0627 \u0636\u0628\u0637. \u062C\u0631\u0651\u0628 \u0631\u0627\u0628\u0637 \u062B\u0627\u0646\u064A"; }
+      Later(delegate { if (me != fetch) return; fetching = false; if (bad != "") { hint = bad; Lay(); dirty = true; } else SetWall(f); });
     }); t.IsBackground = true; t.Start();
   }
   void Paste() {
@@ -3135,6 +3162,8 @@ public partial class MenuForm {
   }
   void LayPic() {
     if (tool != TPic) return; bool has = Pics.Now != null;
+    for (int i = 0; i < 2; i++) { bool v = i == 1; Btn c = Chip(v ? "\u0641\u064A\u062F\u064A\u0648" : "\u0635\u0648\u0631\u0629", 21, 1056 - 150 - (1 - i) * 160, 100, 150, 46, vid == v, delegate { vid = v; hint = ""; Lay(); dirty = true; }); if (vid == v) c.Fill = Skin.Accent; }
+    if (vid) { LayWall(); return; }
     Make(sub, "\u0627\u0644\u0635\u0642 \u0627\u0644\u0631\u0627\u0628\u0637", Skin.Accent, Look.Ink, 22, 34, 180, 170, 50, delegate { Paste(); }).Name = "Paste"; Make(sub, "\u0635\u0648\u0631\u0629 \u0645\u0646 \u062C\u0647\u0627\u0632\u0643", Look.Grey, Look.White, 20, 214, 180, 170, 50, delegate { string f = null; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jfif"; if (d.ShowDialog(this) == DialogResult.OK) f = d.FileName; } if (f == null) return; try { if (new FileInfo(f).Length > 60 << 20) throw new IOException(); Fetch(Path.GetFileName(f), File.ReadAllBytes(f)); } catch { hint = "\u0645\u0627 \u0636\u0628\u0637"; dirty = true; } }).Name = "Pick file";
     Btn b = Make(sub, "\u062D\u0637\u0647\u0627 \u0633\u0637\u062D \u0645\u0643\u062A\u0628", Look.Mint, Look.Ink, 27, 24, 258, 400, 84, delegate { Rectangle s = Screen.PrimaryScreen.Bounds; bool ok = false; try { using (Bitmap w = Pics.Wide(Pics.Now, s.Width, s.Height, !whole)) ok = Mods.Hang(w); } catch { } hint = ok ? "\u0635\u0627\u0631\u062A \u062E\u0644\u0641\u064A\u062A\u0643" : "\u0645\u0627 \u0636\u0628\u0637"; Lay(); dirty = true; }); b.Name = "Desktop"; b.On = has;
     for (int i = 0; i < 2; i++) { bool w = i == 1; Btn c = Chip(w ? "\u0627\u0644\u0635\u0648\u0631\u0629 \u0643\u0627\u0645\u0644\u0629" : "\u062A\u0645\u0644\u0627 \u0627\u0644\u0634\u0627\u0634\u0629", 20, 24 + (1 - i) * 205, 352, 195, 48, whole == w, delegate { whole = w; Lay(); dirty = true; }); c.Name = w ? "Whole" : "Fill"; }
@@ -3142,7 +3171,24 @@ public partial class MenuForm {
     b = Make(sub, "\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u062C\u0644\u062F", Look.Grey, Look.White, 21, 24, 502, 400, 54, delegate { string f = mineFile; try { if (f != null && File.Exists(f)) using (Process.Start("explorer.exe", "/select,\"" + f + "\"")) { } else { Directory.CreateDirectory(Pics.Dir); using (Process.Start("explorer.exe", "\"" + Pics.Dir + "\"")) { } } } catch { hint = "\u0645\u0627 \u0636\u0628\u0637"; dirty = true; } }); b.Name = "Folder";
     if (Mods.Hung()) { b = Make(sub, "\u0631\u062C\u0651\u0639 \u062E\u0644\u0641\u064A\u062A\u064A \u0627\u0644\u0642\u062F\u064A\u0645\u0629", Look.Amber, Look.Ink, 22, 24, 568, 400, 60, delegate { hint = Mods.Unhang() ? "\u0631\u062C\u0639\u062A \u062E\u0644\u0641\u064A\u062A\u0643" : "\u0645\u0627 \u0636\u0628\u0637"; Lay(); dirty = true; }); b.Name = "Old wallpaper"; }
   }
+  void LayWall() {
+    bool on = GameWall.Live.Wanted(); string v = GameWall.Live.Video();
+    Make(sub, "\u0641\u064A\u062F\u064A\u0648 \u0645\u0646 \u062C\u0647\u0627\u0632\u0643", Skin.Accent, Look.Ink, 21, 24, 190, 250, 56, delegate { string f = null; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Videos|*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.webm;*.mkv"; if (d.ShowDialog(this) == DialogResult.OK) f = d.FileName; } if (f != null) SetWall(f); }).Name = "Video file";
+    Make(sub, "\u0627\u0644\u0635\u0642 \u0631\u0627\u0628\u0637 \u0641\u064A\u062F\u064A\u0648", Look.Grey, Look.White, 21, 284, 190, 250, 56, delegate { string c = ""; try { if (Clipboard.ContainsText()) c = Clipboard.GetText().Trim(); } catch { } if (c.StartsWith("http", StringComparison.OrdinalIgnoreCase)) GetVideo(c); else { hint = "\u0627\u0646\u0633\u062E \u0631\u0627\u0628\u0637 \u0641\u064A\u062F\u064A\u0648 \u0645\u0628\u0627\u0634\u0631 (\u064A\u0646\u062A\u0647\u064A \u0628\u0640 mp4)"; dirty = true; } }).Name = "Video link";
+    if (on || GameWall.Live.Running()) { Btn b = Make(sub, "\u0648\u0642\u0651\u0641 \u0627\u0644\u0641\u064A\u062F\u064A\u0648", Look.Coral, Look.Ink, 24, 24, 262, 510, 70, delegate { GameWall.Live.Off(); hint = "\u0648\u0642\u0641 \u0627\u0644\u0641\u064A\u062F\u064A\u0648\u060C \u0648\u0631\u062C\u0639\u062A \u062E\u0644\u0641\u064A\u062A\u0643"; Lay(); dirty = true; }); b.Name = "Stop video"; }
+    else if (v.Length > 0 && File.Exists(v)) { Btn b = Make(sub, "\u0634\u063A\u0651\u0644 \u0622\u062E\u0631 \u0641\u064A\u062F\u064A\u0648", Look.Mint, Look.Ink, 24, 24, 262, 510, 70, delegate { SetWall(v); }); b.Name = "Play last"; }
+  }
+  void DrawWall(Graphics g, ref string say) {
+    bool on = GameWall.Live.Wanted(), run = GameWall.Live.Running(); string v = GameWall.Live.Video(), st = GameWall.Live.Stat();
+    Rectangle head = Look.R(24, 172, 1032, 66); Card(g, head, false); Look.Text(g, v.Length > 0 ? Path.GetFileName(v) : "\u0645\u0627 \u0627\u062E\u062A\u0631\u062A \u0641\u064A\u062F\u064A\u0648", 22, Look.R(40, 172, 1000, 66), v.Length > 0 ? Look.White : Look.Muted, Look.End, v.Length == 0 || Lang.Arabic(Path.GetFileName(v)));
+    Rectangle r = Look.R(24, 350, 1032, 300); Look.Fill(g, r, 20, on && st != "fail" ? Color.FromArgb(40, 57, 255, 106) : Color.FromArgb(40, 255, 255, 255)); ToolIcon(g, 23, Look.R(540, 0, 1, 1).X, Look.S(404), on ? Look.Mint : Look.Muted);
+    string big = fetching ? "\u064A\u0646\u0632\u0651\u0644 \u0627\u0644\u0641\u064A\u062F\u064A\u0648..." : st == "fail" ? "\u0645\u0627 \u0636\u0628\u0637 \u0627\u0644\u0641\u064A\u062F\u064A\u0648. \u062C\u0631\u0651\u0628 \u0635\u0648\u0631\u0629 \u0628\u062F\u0627\u0644\u0647\u0627\u060C \u0623\u0648 \u0641\u064A\u062F\u064A\u0648 mp4" : on ? "\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0634\u063A\u0651\u0627\u0644 \u062E\u0644\u0641\u064A\u0629" : "\u062E\u0644\u0641\u064A\u0629 \u0641\u064A\u062F\u064A\u0648 \u062D\u064A\u0629";
+    Look.Text(g, big, 30, Look.R(24, 470, 1032, 50), st == "fail" ? Look.Coral : Look.White, Look.Mid, true);
+    Look.Glass(g, Look.R(24, CheckY - 8, W - 48, 48), 14); Look.Text(g, "\u062A\u0634\u062A\u063A\u0644 \u0637\u0648\u0644 \u0627\u0644\u0648\u0642\u062A \u0648\u062A\u062B\u0642\u0651\u0644 \u0627\u0644\u062C\u0647\u0627\u0632 \u0634\u0648\u064A\u060C \u0648\u062A\u0637\u0641\u0649 \u0644\u062D\u0627\u0644\u0647\u0627 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D \u0644\u0639\u0628\u0629", 19, Look.R(40, CheckY - 8, W - 80, 48), Look.Amber, Look.Mid, true);
+    if (say == "") say = "\u0623\u0641\u0636\u0644 \u0634\u064A \u0641\u064A\u062F\u064A\u0648 mp4 \u0642\u0635\u064A\u0631 \u0648\u064A\u062F\u0648\u0631. \u0627\u0644\u0635\u0648\u062A \u0645\u0643\u062A\u0648\u0645";
+  }
   void DrawPic(Graphics g, ref string say) {
+    if (tool == TPic && vid) { DrawWall(g, ref say); return; }
     if (tool != TPic) return; Card(g, Look.R(24, 172, 1032, 66), false); string s = Pics.Link; if (s.Length > 62) s = s.Substring(0, 40) + "..." + s.Substring(s.Length - 18); if (s == "" && Pics.Now != null) s = "\u0635\u0648\u0631\u0629 \u0645\u0646\u0633\u0648\u062E\u0629";
     Look.Text(g, s == "" ? "\u0627\u0646\u0633\u062E \u0631\u0627\u0628\u0637 \u0627\u0644\u0635\u0648\u0631\u0629\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0636\u063A\u0637 \u0627\u0644\u0635\u0642" : s, s == "" ? 22 : 18, Look.R(400, 172, 640, 66), s == "" ? Look.Muted : Look.White, Look.End, Lang.Arabic(s) || s == ""); Rectangle r = Look.R(444, 258, 612, 436); Card(g, r, Pics.Now != null);
     if (Pics.Now == null) Look.Text(g, fetching ? "\u0644\u062D\u0638\u0629..." : "\u0627\u0644\u0635\u0648\u0631\u0629 \u062A\u0637\u0644\u0639 \u0647\u0646\u0627", 26, r, Look.Muted, Look.Mid, true);
@@ -3249,6 +3295,77 @@ public partial class MenuForm {
     if (found == null) { ToolIcon(g, 24, Look.R(540, 0, 1, 1).X, Look.S(350), Skin.Accent); Look.Text(g, "\u0627\u062E\u062A\u0631 \u0648\u0634 \u062A\u0641\u062D\u0635", 32, Look.R(24, 410, 1032, 60), Look.White, Look.Mid, true); Look.Text(g, "\u0627\u0644\u0641\u062D\u0635 \u0645\u0646 \u062D\u0645\u0627\u064A\u0629 \u0648\u064A\u0646\u062F\u0648\u0632 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0641\u0648\u0642\u0647 \u0627\u0644\u062A\u0648\u0642\u064A\u0639 \u0648\u0627\u0644\u0645\u0643\u0627\u0646 \u0648\u0627\u0644\u0627\u0633\u0645. \u0645\u0627 \u064A\u0634\u064A\u0644 \u0634\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0648\u0627\u0641\u0642\u062A", 20, Look.R(24, 470, 1032, 44), Look.Muted, Look.Mid, true); if (say == "") say = "\u0645\u0627 \u0641\u064A\u0647 \u0641\u062D\u0635 \u064A\u0636\u0645\u0646 100%"; return; }
     bool r = found.Exists(delegate(string[] x) { return x[2] == "r"; }), a = found.Exists(delegate(string[] x) { return x[2] == "a"; }); Color c = r ? Look.Coral : a ? Look.Amber : Look.Mint; Rectangle v = Look.R(24, 250, 1032, 80); Look.Fill(g, v, 16, c); Look.Text(g, (r ? "\u062E\u0637\u0631\u060C \u0644\u0627 \u062A\u0641\u062A\u062D\u0647: " : a ? "\u0645\u0627 \u0644\u0642\u064A\u0646\u0627 \u0641\u0627\u064A\u0631\u0648\u0633 \u0645\u0624\u0643\u062F\u060C \u0628\u0633 \u0627\u0646\u062A\u0628\u0647: " : "\u0646\u0638\u064A\u0641: ") + lookAt, 28, Of(v, 20, 0, 992, 80), Look.Ink, Look.Mid, true);
     for (int i = 0; i < 6 && sheetNo * 6 + i < found.Count; i++) { string[] x = found[sheetNo * 6 + i]; Rectangle q = Look.R(24, 344 + i * 58, 1032, 52); Card(g, q, false); int left = x[3] == "" ? 16 : 142; if (x[2] != "w") Look.Disc(g, Of(q, 1002, 18, 16, 16), Tone(x[2])); Look.Text(g, x[0], 21, Of(q, 520, 0, 466, 52), Look.White, Look.End, Lang.Arabic(Lang.T(x[0]))); Look.Text(g, x[1], 19, Of(q, left, 0, 510 - left, 52), x[2] == "w" ? Look.Muted : Tone(x[2]), Look.Start, Lang.Arabic(Lang.T(x[1]))); } if (say == "") say = "\u0645\u0627 \u0641\u064A\u0647 \u0641\u062D\u0635 \u064A\u0636\u0645\u0646 100%. \u0625\u0630\u0627 \u0645\u0627 \u062A\u0639\u0631\u0641 \u0645\u0635\u062F\u0631\u0647\u060C \u0644\u0627 \u062A\u0641\u062A\u062D\u0647";
+  }
+}
+
+// ------------------------------------------------------------------ NVIDIA: push the card to maximum performance. Power mode is set through NVIDIA's own nvapi (it ships with the driver, nothing is downloaded); the games are also put on the high-performance GPU. Every bit of it goes back with one button.
+static class Nvid {
+  static int has = -1; static string card = "";
+  public static bool Has() { if (has < 0) Look(); return has == 1; }
+  public static string Card() { if (has < 0) Look(); return card == "" ? "\u0643\u0631\u062A NVIDIA" : card; }
+  static void Look() {
+    has = 0; try { foreach (string l in Centre.Shell("$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }")) if (l != null && l.ToUpperInvariant().Contains("NVIDIA")) { has = 1; card = l.Trim(); break; } } catch { }
+  }
+  static string Dir() { string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GAME_MENU"); try { Directory.CreateDirectory(d); } catch { } return d; }
+  static string Flag() { return Path.Combine(Dir(), "nvidia.on"); }
+  public static bool OnNow() { try { return File.Exists(Flag()); } catch { return false; } }
+
+  // --- nvapi: Power management mode = Prefer maximum performance. Every step is checked; if anything is off it changes nothing. ---
+  [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr QI64(uint id);
+  [DllImport("nvapi.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr QI32(uint id);
+  static IntPtr QI(uint id) { try { return QI64(id); } catch { } try { return QI32(id); } catch { } return IntPtr.Zero; }
+  delegate int D0(); delegate int D1(IntPtr a); delegate int DS(out IntPtr a); delegate int DP(IntPtr a, out IntPtr b); delegate int D3(IntPtr a, IntPtr b, IntPtr c);
+  static T Fn<T>(uint id) where T : class { IntPtr p = QI(id); return p == IntPtr.Zero ? null : (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T)); }
+  const int Size = 12320; const uint Ver = 12320u | (1u << 16); const uint PSTATE = 0x1057EB71u;
+  static bool Power(uint value) {
+    D0 init = Fn<D0>(0x0150E828u); DS create = Fn<DS>(0x0694D52Eu); D1 load = Fn<D1>(0x375DBD6Bu); DP bas = Fn<DP>(0xDA8466A0u); D3 set = Fn<D3>(0x577DD202u); D1 save = Fn<D1>(0xFCBC7E14u); D1 destroy = Fn<D1>(0xDAD9CFF8u);
+    if (init == null || create == null || load == null || bas == null || set == null || save == null) return false;
+    if (init() != 0) return false; IntPtr ses = IntPtr.Zero, prof = IntPtr.Zero, mem = IntPtr.Zero;
+    try {
+      if (create(out ses) != 0) return false; if (load(ses) != 0) return false; if (bas(ses, out prof) != 0) return false;
+      mem = Marshal.AllocHGlobal(Size); for (int i = 0; i < Size; i += 4) Marshal.WriteInt32(mem, i, 0);
+      Marshal.WriteInt32(mem, 0, unchecked((int)Ver)); Marshal.WriteInt32(mem, 4100, unchecked((int)PSTATE)); Marshal.WriteInt32(mem, 4104, 0); Marshal.WriteInt32(mem, 8220, (int)value);
+      if (set(ses, prof, mem) != 0) return false; return save(ses) == 0;
+    } catch { return false; } finally { try { if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); } catch { } try { if (destroy != null && ses != IntPtr.Zero) destroy(ses); } catch { } }
+  }
+
+  // --- Windows: run the games on the high-performance GPU (clean add/remove) ---
+  const string Pref = "Software\\Microsoft\\DirectX\\UserGpuPreferences";
+  static List<string> Exes(Game[] games) {
+    List<string> l = new List<string>(); if (games == null) return l; foreach (Game g in games) { if (g.Path != null) foreach (string p in g.Path) if (!string.IsNullOrEmpty(p) && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p) && !l.Contains(p)) l.Add(p); if (!string.IsNullOrEmpty(g.Exe) && g.Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && g.Exe.IndexOf('\\') >= 0 && File.Exists(g.Exe) && !l.Contains(g.Exe)) l.Add(g.Exe); }
+    return l;
+  }
+  static void Games(Game[] games, bool on) {
+    try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Pref)) { if (k == null) return; foreach (string e in Exes(games)) { try { if (on) k.SetValue(e, "GpuPreference=2;", Microsoft.Win32.RegistryValueKind.String); else k.DeleteValue(e, false); } catch { } } } } catch { }
+  }
+
+  // 0 = nothing changed, 1 = games only (nvidia itself not reached), 2 = games + nvidia power
+  public static int Max(Game[] games) { Games(games, true); bool p = Has() && Power(1); try { File.WriteAllText(Flag(), p ? "2" : "1"); } catch { } return p ? 2 : 1; }
+  public static void Back(Game[] games) { Games(games, false); if (Has()) Power(0); try { File.Delete(Flag()); } catch { } }   // nvidia power 0 = the card's own default
+}
+
+public partial class MenuForm {
+  const int TNv = 26; bool nvBusy; int nvState = -2;   // -2 still checking, -1 no NVIDIA card, 0 normal, 2 max
+  void NvScan() { if (nvState != -2 || nvBusy) return; Thread t = new Thread(delegate() { bool has = false; try { has = Nvid.Has(); } catch { } int s = !has ? -1 : (Nvid.OnNow() ? 2 : 0); Later(delegate { if (nvState == -2) nvState = s; if (page == PSub && tool == TNv) Lay(); dirty = true; }); }); t.IsBackground = true; t.Start(); }
+  void NvDo(bool on) {
+    if (nvBusy) return; nvBusy = true; hint = "\u0644\u062D\u0638\u0629..."; Lay(); dirty = true; Game[] gs = games;
+    Thread t = new Thread(delegate() { int r = 0; try { if (on) r = Nvid.Max(gs); else Nvid.Back(gs); } catch { } int rr = r; Later(delegate { nvBusy = false; nvState = on ? 2 : 0; hint = on ? (rr == 2 ? "\u0635\u0627\u0631 \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621" : "\u0636\u0628\u0637\u062A \u0627\u0644\u0623\u0644\u0639\u0627\u0628 \u0639\u0644\u0649 \u0643\u0631\u062A \u0646\u0641\u064A\u062F\u064A\u0627\u060C \u0628\u0633 \u0645\u0627 \u0642\u062F\u0631\u062A \u0623\u063A\u064A\u0651\u0631 \u0646\u0641\u064A\u062F\u064A\u0627 \u0646\u0641\u0633\u0647\u0627") : "\u0631\u062C\u0651\u0639\u062A \u0643\u0644 \u0634\u064A \u0639\u0627\u062F\u064A"; Diary.Add(on ? "\u0646\u0641\u064A\u062F\u064A\u0627: \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621" : "\u0646\u0641\u064A\u062F\u064A\u0627: \u0631\u062C\u0639\u062A \u0639\u0627\u062F\u064A"); if (page == PSub && tool == TNv) Lay(); dirty = true; }); });
+    t.IsBackground = true; t.Start();
+  }
+  void LayNv() {
+    if (tool != TNv) return; NvScan(); if (nvBusy || nvState == -2 || nvState == -1) return;
+    if (nvState == 2) Make(sub, "\u0631\u062C\u0651\u0639\u0647\u0627 \u0639\u0627\u062F\u064A", Look.Grey, Look.White, 30, 328, 476, 400, 80, delegate { NvDo(false); }).Name = "Nv back";
+    else Make(sub, "\u062E\u0644\u0651\u0647\u0627 \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621", Skin.Accent, Look.Ink, 30, 328, 476, 400, 80, delegate { NvDo(true); }).Name = "Nv max";
+  }
+  void DrawNv(Graphics g, ref string say) {
+    if (tool != TNv) return; Color green = Color.FromArgb(0x76, 0xB9, 0x00);
+    if (nvState == -2 || nvBusy) { ToolIcon(g, 6, Look.R(540, 0, 1, 1).X, Look.S(300), green); Look.Text(g, "\u0644\u062D\u0638\u0629...", 34, Look.R(24, 410, 1032, 60), Look.White, Look.Mid, true); return; }
+    if (nvState == -1) { ToolIcon(g, 6, Look.R(540, 0, 1, 1).X, Look.S(300), Look.Muted); Look.Text(g, "\u0645\u0627 \u0644\u0642\u064A\u062A \u0643\u0631\u062A \u0646\u0641\u064A\u062F\u064A\u0627", 32, Look.R(24, 410, 1032, 60), Look.White, Look.Mid, true); Look.Text(g, "\u0630\u064A \u0627\u0644\u062E\u0627\u0646\u0629 \u0644\u0644\u064A \u0639\u0646\u062F\u0647 \u0643\u0631\u062A NVIDIA", 22, Look.R(24, 476, 1032, 44), Look.Muted, Look.Mid, true); if (say == "") say = "\u062C\u0647\u0627\u0632\u0643 \u0645\u0627 \u0641\u064A\u0647 \u0643\u0631\u062A \u0646\u0641\u064A\u062F\u064A\u0627"; return; }
+    ToolIcon(g, 6, Look.R(540, 0, 1, 1).X, Look.S(250), green);
+    Look.Text(g, Nvid.Card(), 26, Look.R(24, 350, 1032, 46), Look.White, Look.Mid, true);
+    Look.Text(g, nvState == 2 ? "\u0627\u0644\u062D\u064A\u0646: \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621" : "\u0627\u0644\u062D\u064A\u0646: \u0639\u0627\u062F\u064A", 24, Look.R(24, 402, 1032, 44), nvState == 2 ? green : Look.Muted, Look.Mid, true);
+    Look.Text(g, "\u064A\u062E\u0644\u0651\u064A \u0627\u0644\u0643\u0631\u062A \u064A\u0634\u062A\u063A\u0644 \u0639\u0644\u0649 \u0637\u0648\u0644 \u0628\u0623\u0639\u0644\u0649 \u0633\u0631\u0639\u0629\u060C \u0648\u064A\u062D\u0637 \u0623\u0644\u0639\u0627\u0628\u0643 \u0639\u0644\u0649 \u0643\u0631\u062A \u0646\u0641\u064A\u062F\u064A\u0627. \u064A\u0631\u062C\u0639 \u0628\u0636\u063A\u0637\u0629", 20, Look.R(24, 582, 1032, 44), Look.Muted, Look.Mid, true);
+    if (say == "") say = "\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0646\u0641\u064A\u062F\u064A\u0627 \u0644\u0644\u0623\u062F\u0627\u0621. \u0645\u0627 \u062A\u0633\u0648\u064A \u0628\u0627\u0646\u062F \u0648\u0644\u0627 \u062A\u0646\u0632\u0651\u0644 \u0634\u064A\u060C \u0648\u062A\u0631\u062C\u0639 \u0645\u062A\u0649 \u0645\u0627 \u062A\u0628\u064A";
   }
 }
 
@@ -4501,7 +4618,53 @@ static partial class Lang { static readonly string[] Words = {
 "\u0645\u0627 \u0644\u0642\u064A\u0646\u0627 \u0641\u0627\u064A\u0631\u0648\u0633 \u0645\u0624\u0643\u062F\u060C \u0628\u0633 \u0627\u0646\u062A\u0628\u0647: ", "No virus confirmed, but be careful: ",
 "\u0646\u0638\u064A\u0641: ", "Clean: ",
 "\u0645\u0627 \u0641\u064A\u0647 \u0641\u062D\u0635 \u064A\u0636\u0645\u0646 100%. \u0625\u0630\u0627 \u0645\u0627 \u062A\u0639\u0631\u0641 \u0645\u0635\u062F\u0631\u0647\u060C \u0644\u0627 \u062A\u0641\u062A\u062D\u0647", "No check is 100% sure. If you do not know where it is from, do not open it",
-"\u0648\u064A\u0646\u062F\u0648\u0632 \u064A\u0639\u0632\u0644\u0647. \u0644\u062D\u0638\u0629...", "Windows is removing it. One moment..." };
+"\u0648\u064A\u0646\u062F\u0648\u0632 \u064A\u0639\u0632\u0644\u0647. \u0644\u062D\u0638\u0629...", "Windows is removing it. One moment...",
+"\u0641\u064A\u062F\u064A\u0648", "Video",
+"\u0635\u0648\u0631\u0629", "Picture",
+"\u0641\u064A\u062F\u064A\u0648 \u0645\u0646 \u062C\u0647\u0627\u0632\u0643", "Video from your PC",
+"\u0627\u0644\u0635\u0642 \u0631\u0627\u0628\u0637 \u0641\u064A\u062F\u064A\u0648", "Paste a video link",
+"\u0648\u0642\u0651\u0641 \u0627\u0644\u0641\u064A\u062F\u064A\u0648", "Stop the video",
+"\u0634\u063A\u0651\u0644 \u0622\u062E\u0631 \u0641\u064A\u062F\u064A\u0648", "Play the last video",
+"\u0645\u0627 \u0627\u062E\u062A\u0631\u062A \u0641\u064A\u062F\u064A\u0648", "No video chosen",
+"\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0634\u063A\u0651\u0627\u0644 \u062E\u0644\u0641\u064A\u0629", "The video is playing as wallpaper",
+"\u062E\u0644\u0641\u064A\u0629 \u0641\u064A\u062F\u064A\u0648 \u062D\u064A\u0629", "Live video wallpaper",
+"\u064A\u0646\u0632\u0651\u0644 \u0627\u0644\u0641\u064A\u062F\u064A\u0648...", "Downloading the video...",
+"\u064A\u0646\u0632\u0651\u0644 \u0627\u0644\u0641\u064A\u062F\u064A\u0648\u060C \u0644\u062D\u0638\u0629...", "Downloading the video, one moment...",
+"\u0645\u0627 \u0636\u0628\u0637 \u0627\u0644\u0641\u064A\u062F\u064A\u0648. \u062C\u0631\u0651\u0628 \u0635\u0648\u0631\u0629 \u0628\u062F\u0627\u0644\u0647\u0627\u060C \u0623\u0648 \u0641\u064A\u062F\u064A\u0648 mp4", "The video did not work. Try a picture instead, or an mp4 video",
+"\u062A\u0634\u062A\u063A\u0644 \u0637\u0648\u0644 \u0627\u0644\u0648\u0642\u062A \u0648\u062A\u062B\u0642\u0651\u0644 \u0627\u0644\u062C\u0647\u0627\u0632 \u0634\u0648\u064A\u060C \u0648\u062A\u0637\u0641\u0649 \u0644\u062D\u0627\u0644\u0647\u0627 \u0623\u0648\u0644 \u0645\u0627 \u062A\u0641\u062A\u062D \u0644\u0639\u0628\u0629", "It runs all the time and loads the PC a little; it turns off by itself when a game opens",
+"\u0623\u0641\u0636\u0644 \u0634\u064A \u0641\u064A\u062F\u064A\u0648 mp4 \u0642\u0635\u064A\u0631 \u0648\u064A\u062F\u0648\u0631. \u0627\u0644\u0635\u0648\u062A \u0645\u0643\u062A\u0648\u0645", "Best is a short looping mp4. The sound is muted",
+"\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0635\u0627\u0631 \u062E\u0644\u0641\u064A\u062A\u0643. \u0644\u0648 \u0645\u0627 \u0628\u0627\u0646\u060C \u0627\u0646\u062A\u0638\u0631 \u0644\u062D\u0638\u0629", "The video is your wallpaper now. If nothing shows, wait a moment",
+"\u0648\u0642\u0641 \u0627\u0644\u0641\u064A\u062F\u064A\u0648\u060C \u0648\u0631\u062C\u0639\u062A \u062E\u0644\u0641\u064A\u062A\u0643", "The video stopped, your wallpaper is back",
+"\u0627\u0646\u0633\u062E \u0631\u0627\u0628\u0637 \u0641\u064A\u062F\u064A\u0648 \u0645\u0628\u0627\u0634\u0631 (\u064A\u0646\u062A\u0647\u064A \u0628\u0640 mp4)", "Copy a direct video link (ends with mp4)",
+"\u0647\u0630\u0627 \u0631\u0627\u0628\u0637 \u0635\u0641\u062D\u0629\u060C \u0645\u0648 \u0641\u064A\u062F\u064A\u0648", "This is a page, not a video",
+"\u0627\u0644\u0641\u064A\u062F\u064A\u0648 \u0643\u0628\u064A\u0631 \u0643\u062B\u064A\u0631. \u062E\u0644\u0647 \u0623\u0642\u0644 \u0645\u0646 800 \u0645\u064A\u062C\u0627", "The video is too big. Keep it under 800 MB",
+"\u0648\u0642\u0651\u0641 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0623\u0644\u0639\u0627\u0628", "Stop game recording",
+"\u064A\u062E\u0641\u0641 \u062B\u0642\u0644 \u0627\u0644\u062E\u0644\u0641\u064A\u0629", "Lighter in the background",
+"\u0642\u0648\u0627\u064A\u0645 \u0623\u0633\u0631\u0639", "Faster menus",
+"\u062A\u0641\u062A\u062D \u0628\u062F\u0648\u0646 \u062A\u0623\u062E\u064A\u0631", "They open without delay",
+"\u0648\u0642\u0651\u0641 \u0627\u0642\u062A\u0631\u0627\u062D\u0627\u062A \u0633\u062A\u0627\u0631\u062A", "Stop Start suggestions",
+"\u0628\u062F\u0648\u0646 \u0625\u0639\u0644\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0642\u0627\u0626\u0645\u0629", "No ads in the menu",
+"\u0648\u0642\u0651\u0641 \u0628\u062D\u062B \u0627\u0644\u0648\u064A\u0628 \u0641\u064A \u0633\u062A\u0627\u0631\u062A", "Stop web search in Start",
+"\u0633\u062A\u0627\u0631\u062A \u0623\u0633\u0631\u0639", "Start is faster",
+"\u0648\u0642\u0651\u0641 \u0627\u0644\u0634\u0641\u0627\u0641\u064A\u0629", "Turn off transparency",
+"\u0623\u062E\u0641 \u0639\u0644\u0649 \u0627\u0644\u0643\u0631\u062A", "Lighter on the GPU",
+"\u062E\u0644\u0641\u064A\u0629 \u0641\u064A\u062F\u064A\u0648 \u062D\u064A\u0629\u060C \u06485 \u062A\u0648\u064A\u0643\u0627\u062A", "Live video wallpaper and 5 tweaks",
+"\u0648\u0642\u0651\u0641 \u0623\u062B\u0631 \u0627\u0644\u0645\u0627\u0648\u0633", "Stop the mouse trail",
+"\u0645\u0624\u0634\u0631 \u0623\u0646\u0638\u0641", "A cleaner pointer",
+"\u064A\u0642\u0641\u0644 \u0627\u0644\u0645\u0639\u0644\u0651\u0642 \u0623\u0633\u0631\u0639", "Closes hung apps faster",
+"\u0639\u0646\u062F \u0627\u0644\u0625\u0637\u0641\u0627\u0621", "On shutdown",
+"\u0628\u062F\u0648\u0646 \u0645\u0644\u0641\u0627\u062A\u0643 \u0627\u0644\u0623\u062E\u064A\u0631\u0629 \u0641\u064A \u0633\u062A\u0627\u0631\u062A", "No recent files in Start",
+"\u0648\u0642\u0651\u0641 \u0627\u0644\u0623\u062E\u0628\u0627\u0631 \u0641\u064A \u0627\u0644\u0634\u0631\u064A\u0637", "Stop the news on the taskbar",
+"\u0628\u062F\u0648\u0646 \u062A\u0646\u0628\u064A\u0647 \u0627\u0644\u0642\u0631\u0635 \u0645\u0645\u062A\u0644\u0626", "No full-disk warning",
+"\u0645\u0627 \u064A\u0642\u0627\u0637\u0639\u0643 \u0648\u0623\u0646\u062A \u062A\u0644\u0639\u0628", "It will not interrupt you while you play",
+"\u0646\u0641\u064A\u062F\u064A\u0627", "NVIDIA",
+"\u062E\u0644\u0651\u0647\u0627 \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621", "Make it maximum performance",
+"\u0631\u062C\u0651\u0639\u0647\u0627 \u0639\u0627\u062F\u064A", "Set it back to normal",
+"\u0627\u0644\u062D\u064A\u0646: \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621", "Now: maximum performance",
+"\u0627\u0644\u062D\u064A\u0646: \u0639\u0627\u062F\u064A", "Now: normal",
+"\u0645\u0627 \u0644\u0642\u064A\u062A \u0643\u0631\u062A \u0646\u0641\u064A\u062F\u064A\u0627", "No NVIDIA card found",
+"\u0635\u0627\u0631 \u0623\u0642\u0635\u0649 \u0623\u062F\u0627\u0621", "Now at maximum performance",
+"\u0631\u062C\u0651\u0639\u062A \u0643\u0644 \u0634\u064A \u0639\u0627\u062F\u064A", "Everything set back to normal" };
 }
 
 public static class App {
@@ -4839,6 +5002,71 @@ public static class Count {
         for (int gone = 0; gone < 1200; ) { Thread.Sleep(500); IntPtr w = FindWindowW(null, Hud.Title); if (w == IntPtr.Zero) { gone += 60; continue; } if (Hud.Read()[0] == 0) { gone++; continue; } gone = 0; uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); PostMessage(w, Hud.Said, (IntPtr)pid, (IntPtr)Rate(pid, DateTime.UtcNow.ToFileTimeUtc())); }
       } finally { ControlTraceW(session, null, about, 1); if (open != ulong.MaxValue) CloseTrace(open); }
     }
+  }
+}
+}
+#==WALL==#
+// ------------------------------------------------------------------ a live video behind the desktop icons.
+// It only shows a video the user chose. It plays it with Windows' own player, changes no setting, and the moment it is turned off the normal wallpaper is back. Off by default; the menu turns it off before a game opens.
+namespace GameWall {
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class Live {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string win);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string win);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, IntPtr l, int flags, int ms, out IntPtr res);
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc e, IntPtr p);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+
+  static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GAME_MENU");
+  static string Note { get { return Path.Combine(Dir, "wall.txt"); } }
+  static string Store { get { return Path.Combine(Dir, "wallpath.txt"); } }
+  static string Mark { get { return Path.Combine(Dir, "wall.stat"); } }
+
+  public static string Video() { try { return File.ReadAllText(Store).Trim(); } catch { return ""; } }
+  public static void Keep(string p) { try { Directory.CreateDirectory(Dir); File.WriteAllText(Store, p); } catch { } }
+  public static void On() { try { Directory.CreateDirectory(Dir); File.WriteAllText(Note, "on"); } catch { } }
+  public static void Off() { try { File.WriteAllText(Note, "off"); } catch { } }
+  public static bool Wanted() { try { if (File.ReadAllText(Note).Trim() != "on") return false; string p = Video(); return p.Length > 0 && File.Exists(p); } catch { return false; } }
+  public static bool Running() { try { Mutex m; if (!Mutex.TryOpenExisting("GAME_MENU_wall", out m)) return false; m.Dispose(); return true; } catch { return false; } }
+  public static string Stat() { try { return File.ReadAllText(Mark).Trim(); } catch { return ""; } }
+  static void SetStat(string s) { try { Directory.CreateDirectory(Dir); File.WriteAllText(Mark, s); } catch { } }
+
+  // the window behind the desktop icons, made by asking Progman for it
+  static IntPtr Worker() {
+    IntPtr pm = FindWindow("Progman", null); try { IntPtr r; SendMessageTimeout(pm, 0x052C, (IntPtr)0xD, (IntPtr)0x1, 0, 1000, out r); } catch { }
+    IntPtr found = IntPtr.Zero;
+    try { EnumWindows(delegate(IntPtr top, IntPtr p) { if (FindWindowEx(top, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) { IntPtr w = FindWindowEx(IntPtr.Zero, top, "WorkerW", null); if (w != IntPtr.Zero) found = w; } return true; }, IntPtr.Zero); } catch { }
+    if (found == IntPtr.Zero) found = pm;   // one screen: the icons sit on Progman itself
+    return found;
+  }
+
+  public static void Run() {
+    bool first; Mutex one = new Mutex(true, "GAME_MENU_wall", out first); if (!first) { one.Dispose(); return; }
+    try {
+      SetStat(""); if (!Wanted()) return;
+      int w = GetSystemMetrics(0), h = GetSystemMetrics(1); if (w < 2 || h < 2) return;   // the main screen
+      System.Windows.Interop.HwndSourceParameters pr = new System.Windows.Interop.HwndSourceParameters("GAME MENU wall");
+      pr.ParentWindow = Worker(); pr.WindowStyle = unchecked((int)0x40000000) | 0x10000000;   // WS_CHILD | WS_VISIBLE
+      pr.SetPosition(0, 0); pr.SetSize(w, h);
+      System.Windows.Controls.MediaElement me = new System.Windows.Controls.MediaElement();
+      me.LoadedBehavior = System.Windows.Controls.MediaState.Manual; me.UnloadedBehavior = System.Windows.Controls.MediaState.Manual;
+      me.Stretch = System.Windows.Media.Stretch.UniformToFill; me.Volume = 0; me.ScrubbingEnabled = false;
+      System.Windows.Controls.Grid g = new System.Windows.Controls.Grid(); g.Background = System.Windows.Media.Brushes.Black; g.Children.Add(me);
+      System.Windows.Interop.HwndSource src = new System.Windows.Interop.HwndSource(pr); src.RootVisual = g;
+      me.MediaOpened += delegate { SetStat("on"); };
+      me.MediaEnded += delegate { try { me.Position = TimeSpan.FromMilliseconds(1); me.Play(); } catch { } };
+      me.MediaFailed += delegate { SetStat("fail"); try { System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Send); } catch { } };
+      me.Source = new Uri(Video()); me.Play();
+      System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
+      t.Interval = TimeSpan.FromSeconds(1); t.Tick += delegate { if (!Wanted()) { try { me.Stop(); me.Close(); } catch { } try { System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Send); } catch { } } }; t.Start();
+      System.Windows.Threading.Dispatcher.Run();
+      try { me.Close(); src.Dispose(); } catch { }
+    } catch { SetStat("fail"); } finally { try { one.ReleaseMutex(); } catch { } one.Dispose(); }
   }
 }
 }
