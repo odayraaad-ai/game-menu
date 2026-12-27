@@ -13,7 +13,8 @@ Discord: **8go6**
 - Shows information about the PC: hardware, drivers, errors, network.
 - Finds TPM and Secure Boot problems and shows how to fix them. It cannot turn them on by itself and does not fake them: that is done by hand in the BIOS.
 - Optional extras, off until you turn them on: an FPS / CPU / GPU / RAM / ping counter, and an aim dot.
-- Sleeps while a game is running, so it uses almost no processor time.
+- Mouse pointers and wallpapers for Windows, and a page that takes a picture from a link you paste, saves it as a file or sets it as your wallpaper. The old pointer and wallpaper can be brought back.
+- Sleeps while a game is running, so it uses almost no processor time. For ROB RUN it asks whether to close itself completely.
 
 ## What it does not do
 
@@ -28,7 +29,7 @@ Discord: **8go6**
 - **Settings files of other games:** for Roblox, Fortnite and Rocket League, the menu can change the game's own settings file (graphics and frame limit), when you press a button or when you chose it for that game. You can undo it.
 - **Counter and aim dot:** each is drawn by its own small window on top of the screen. The FPS number comes from Windows event tracing, not from the game. When ROB RUN is opened from the menu, both are hidden unless you turned them on in that game's profile.
 - **Administrator:** the big tweaks, the FPS number and the restore point ask for administrator rights. The menu itself runs without them.
-- **Network:** it pings `1.1.1.1`, checks this repository for updates, and some pages (such as the DNS test and website status) contact other sites when you open them. It does not send your personal data anywhere.
+- **Network:** it pings `1.1.1.1`, checks this repository for updates, and some pages (such as the DNS test and website status) contact other sites when you open them. The picture page downloads only the link you paste. It does not send your personal data anywhere.
 - **Updates:** a new version is installed only if its SHA-256 matches `version.txt`.
 - **No official approval:** this project is not made or approved by any of these games. Follow each game's rules.
 
@@ -53,6 +54,8 @@ To undo everything: press **Undo** on the tweaks you turned on, then delete the 
 - يعرض معلومات الجهاز.
 - يلقى مشاكل TPM و Secure Boot ويقولك الحل. ما يشغّلهم بنفسه وما يزوّرهم، لازم من البايوس.
 - فيه عداد ونقطة إيم، طافيين لين تشغّلهم.
+- فيه أشكال ماوس وخلفيات للويندوز، وصفحة تاخذ صورة من رابط تلصقه وتحفظها ملف أو تحطها خلفية.
+- قبل روب ران يسألك إذا تبي المنيو يتسكّر كامل.
 
 **وش ما يسوي**
 - ما يغيّر ملفات ROB RUN ولا For Honor.
