@@ -14,6 +14,7 @@ Discord: **8go6**
 - Finds TPM and Secure Boot problems and shows how to fix them. It cannot turn them on by itself and does not fake them: that is done by hand in the BIOS.
 - Virus check: asks Windows Defender to look at a file, a folder or the running programs, and shows signature, origin and tricky names. It only looks; Windows removes something only after you agree. The quick check of the whole PC is Windows' own, and there Windows removes what it finds.
 - Optional extras, off until you turn them on: an FPS / CPU / GPU / RAM / ping counter, and an aim dot.
+- **One-tap boost on every game**: pressing Play on any game now always closes heavy background programs (torrents, emulators, Teams/Skype, overlays, wallpaper apps, GameBar), frees memory and sets the power plan before the game opens — the strongest cleanup, for every game, not just when a tweak pack is installed. Discord, Crosshair X and the game's own launcher are left running. Everything it closes can simply be reopened.
 - An **NVIDIA box**: one button sets the card to maximum performance (power mode) and runs your games on the NVIDIA GPU, so the card stops down-clocking and stuttering. It downloads nothing (it uses NVIDIA's own driver), causes no ban, and a second button puts everything back to normal. Shown only on PCs that have an NVIDIA card.
 - A **live video wallpaper**: pick a video or paste a direct video link and it plays behind the desktop icons, muted and looping. It is off by default, the menu turns it off while a game is open, and turning it off brings the normal wallpaper straight back. It uses Windows' own player and changes no setting.
 - Mouse pointers and wallpapers for Windows, and a page that takes a picture from a link you paste, saves it as a file or sets it as your wallpaper. The old pointer and wallpaper can be brought back.
@@ -61,6 +62,7 @@ To undo everything: press **Undo** on the tweaks you turned on, then delete the 
 - يلقى مشاكل TPM و Secure Boot ويقولك الحل. ما يشغّلهم بنفسه وما يزوّرهم، لازم من البايوس.
 - كشف الفايروسات: يخلي حماية ويندوز تفحص ملف أو مجلد أو البرامج الشغالة، ويبيّن التوقيع والمصدر. ما يشيل شي إلا إذا وافقت.
 - فيه عداد ونقطة إيم، طافيين لين تشغّلهم.
+- تخفيف بضغطة لكل لعبة: أول ما تضغط “العب” على أي لعبة، يسكّر كل برنامج ثقيل بالخلفية (تورنت، محاكيات، تيمز/سكايب، الأوفرلايات، برامج الخلفيات، GameBar) ويفضي الرام ويضبط الطاقة قبل ما تفتح اللعبة — أقوى تنظيف، ولكل الألعاب. يخلّي ديسكورد وكروس هير والruncher حق اللعبة شغالين، وكل اللي يسكّره ترجّعه بفتحه.
 - خانة نفيديا: بضغطة تخلّي الكرت على أقصى أداء وتحط ألعابك على كرت نفيديا، عشان ما يعلّق. ما ينزّل شي، ما يسوي باند، وفيه زر يرجّع كل شي عادي. تبان بس للي عنده كرت نفيديا.
 - خلفية فيديو حية: تختار فيديو أو تلصق رابط فيديو، ويشتغل ورا سطح المكتب بدون صوت ويدور. طافي من البداية، ويطفى وقت اللعب، وأول ما توقّفه ترجع خلفيتك.
 - فيه أشكال ماوس وخلفيات للويندوز، وصفحة تاخذ صورة من رابط تلصقه وتحفظها ملف أو تحطها خلفية.
